@@ -35,9 +35,22 @@ var sway := Vector2.ZERO
 var bob := 0.0
 var reload_speed := 1.0
 var pump_after := false
+## Оружие убрано: видны только свободные руки.
+var holstered := false
+var relaxed := Node3D.new()
+
+const GROUPS := {"pistol": "короткий ствол", "smg": "короткий ствол", "rifle": "основное", "shotgun": "основное", "dmr": "дальнобойное", "sniper": "дальнобойное"}
 
 func _ready() -> void:
 	add_child(rig)
+	add_child(relaxed)
+	for s in [-1.0, 1.0]:
+		var h := WeaponSystem.hand(s > 0.0)
+		h.position = Vector3(s * 0.27, -0.33, -0.42)
+		h.rotation = Vector3(-0.15, s * 0.1, -s * 1.1)
+		relaxed.add_child(h)
+		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	relaxed.visible = false
 	var fk := MeshKit.new()
 	for i in 4:
 		fk.box(Vector3.ZERO, Vector3(0.012, 0.16, 0.001), Color(1.0, 0.8, 0.35), Vector3(0, 0, i * PI / 4))
@@ -71,7 +84,12 @@ static func hand(right_side: bool) -> Node3D:
 
 func equip(new_id: String) -> void:
 	if new_id == id:
+		if holstered:
+			unholster()
 		return
+	holstered = false
+	rig.visible = true
+	relaxed.visible = false
 	id = new_id
 	data = DATA[id]
 	for ch in rig.get_children():
@@ -107,7 +125,7 @@ func reserve() -> int:
 	return int(Game.state.reserve.get(data.ammo, 0))
 
 func busy() -> bool:
-	return anim_name in ["draw", "reload", "shell"]
+	return anim_name in ["draw", "reload", "shell", "stow"]
 
 # ---------- анимации ----------
 
@@ -118,8 +136,22 @@ func _anim_data(name: String) -> Dictionary:
 	var k: float = data.kick
 	var V := Vector3.ZERO
 	match name:
-		"draw":
-			return {"p": [[0.0, Vector3(0.05, -0.38, 0.1)], [1.0, V]], "r": [[0.0, Vector3(-1.0, 0.1, 0.4)], [0.75, Vector3(0.06, 0, 0)], [1.0, V]]}
+		"draw", "stow":
+			# у каждого типа оружия своё место: кобура, ремень за плечом, ножны за спиной
+			var away_p := Vector3(0.1, -0.42, 0.14)
+			var away_r := Vector3(-1.3, 0.1, 0.25)
+			if id == "machete":
+				away_p = Vector3(0.18, 0.12, 0.32)
+				away_r = Vector3(1.9, -0.3, -0.5)
+			elif id in ["rifle", "shotgun", "dmr", "sniper"]:
+				away_p = Vector3(0.28, -0.22, 0.28)
+				away_r = Vector3(0.7, -0.9, -1.3)
+			elif id == "smg":
+				away_p = Vector3(-0.1, -0.42, 0.1)
+				away_r = Vector3(-0.6, 0.7, 0.9)
+			if name == "draw":
+				return {"p": [[0.0, away_p], [1.0, V]], "r": [[0.0, away_r], [0.75, Vector3(0.06, 0, 0)], [1.0, V]]}
+			return {"p": [[0.0, V], [1.0, away_p]], "r": [[0.0, V], [0.3, Vector3(0.12, 0.2, 0.2)], [1.0, away_r]], "snd": [[0.5, "draw"]]}
 		"fire":
 			var a := {"p": [[0.0, V], [0.12, Vector3(0, 0.008 * k, 0.05 * k)], [1.0, V]], "r": [[0.0, V], [0.12, Vector3(0.07 * k, 0, 0.02 * k)], [1.0, V]]}
 			if id in ["pistol", "rifle", "smg", "dmr"]:
@@ -185,7 +217,32 @@ func _sample(channel: String, t: float) -> Vector3:
 
 # ---------- действия ----------
 
+func holster() -> void:
+	if holstered or anim_name == "stow":
+		return
+	mag.visible = id != "shotgun"
+	_start("stow", 0.5)
+
+func unholster() -> void:
+	holstered = false
+	rig.visible = true
+	relaxed.visible = false
+	_start("draw", 0.5)
+	Sfx.play("draw")
+
+func toggle_holster() -> void:
+	if holstered:
+		unholster()
+	else:
+		holster()
+
 func try_fire(just: bool) -> void:
+	if holstered:
+		if just:
+			unholster()
+		return
+	if anim_name == "stow":
+		return
 	if cooldown > 0.0 or anim_name == "draw" or anim_name == "reload":
 		return
 	if (anim_name == "shell" or anim_name == "pump") and in_mag() <= 0:
@@ -217,7 +274,7 @@ func try_fire(just: bool) -> void:
 	player.shoot(data, flash.global_position, ads)
 
 func reload() -> void:
-	if data.mag == 0 or busy() or in_mag() >= int(data.mag) or reserve() <= 0:
+	if holstered or data.mag == 0 or busy() or in_mag() >= int(data.mag) or reserve() <= 0:
 		return
 	if id == "shotgun":
 		pump_after = in_mag() == 0
@@ -227,13 +284,17 @@ func reload() -> void:
 		_start("reload", data.reload / reload_speed)
 
 func inspect() -> void:
-	if anim_name == "" or anim_name == "fire":
+	if not holstered and (anim_name == "" or anim_name == "fire"):
 		_start("inspect", 3.2)
 
 func _finish() -> void:
 	var done := anim_name
 	anim_name = ""
 	anim = {}
+	if done == "stow":
+		holstered = true
+		rig.visible = false
+		relaxed.visible = true
 	if done == "reload":
 		var need := mini(int(data.mag) - in_mag(), reserve())
 		Game.state.mags[id] = in_mag() + need
@@ -252,6 +313,15 @@ func update(delta: float, aiming: bool, move_speed: float, mouse: Vector2) -> vo
 	if id == "":
 		return
 	cooldown -= delta
+	if holstered:
+		ads = move_toward(ads, 0.0, delta * 6.0)
+		bob += delta * move_speed * 1.9
+		var swing := minf(move_speed, 7.0) * 0.012
+		for i in 2:
+			var h: Node3D = relaxed.get_child(i)
+			h.position.y = -0.36 + sin(bob * 0.5 + i * PI) * swing + minf(move_speed, 7.0) * 0.008
+			h.position.z = -0.42 + cos(bob * 0.5 + i * PI) * swing
+		return
 	var p := Vector3.ZERO
 	var r := Vector3.ZERO
 	var l := Vector3.ZERO

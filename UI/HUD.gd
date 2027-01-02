@@ -94,7 +94,7 @@ func _draw() -> void:
 		draw_arc(mid, r, 0, TAU, 96, Color.BLACK, 6.0)
 		draw_line(mid - Vector2(r, 0), mid + Vector2(r, 0), Color.BLACK, 1.5)
 		draw_line(mid - Vector2(0, r), mid + Vector2(0, r), Color.BLACK, 1.5)
-	elif wp.ads < 0.5 and p.vehicle == null:
+	elif wp.ads < 0.5 and p.vehicle == null and not wp.holstered:
 		var gap: float = 7.0 + wp.data.get("spread", 0.0) * 300.0
 		for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 			draw_line(mid + d * gap, mid + d * (gap + 7.0), Color(1, 1, 1, 0.85), 2.0)
@@ -105,10 +105,12 @@ func _draw() -> void:
 	var hp := clampf(float(Game.state.hp) / Game.max_hp(), 0.0, 1.0)
 	draw_rect(Rect2(30, h - 52, 260, 14), Color(0, 0, 0, 0.55))
 	draw_rect(Rect2(32, h - 50, 256 * hp, 10), Color(0.85, 0.2, 0.15) if hp < 0.35 else Color(0.9, 0.9, 0.86))
-	text(Vector2(30, h - 62), "✚ %d   аптечки: %d [%s]" % [ceili(Game.state.hp), Game.state.medkits, Game.key_name("heal")], 19)
+	text(Vector2(30, h - 62), "✚ %d   аптечки: %d [%s]   гранаты: %d [%s]" % [ceili(Game.state.hp), Game.state.medkits, Game.key_name("heal"), Game.state.grenades, Game.key_name("grenade")], 19)
 	# патроны
 	if p.vehicle:
 		text(Vector2(w - 30, h - 40), "%d км/ч   прочность %d" % [absf(p.vehicle.speed) * 3.6, maxf(0, p.vehicle.hp)], 28, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	elif wp.holstered:
+		text(Vector2(w - 30, h - 40), "Оружие убрано [%s]" % Game.key_name("holster"), 22, Color(0.85, 0.85, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
 		text(Vector2(w - 30, h - 74), wp.data.get("name", ""), 19, Color(0.85, 0.85, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 		if wp.data.get("mag", 0) > 0:

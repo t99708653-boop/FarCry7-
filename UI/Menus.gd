@@ -2,6 +2,39 @@ class_name Menus
 extends Control
 ## Главное меню, пауза, настройки, инвентарь, карта, диалоги. Мышь, клавиатура, геймпад.
 
+class PadTest extends Control:
+	## Живая проверка геймпада: что именно присылает Android.
+	var log: Array = []
+	func _input(e: InputEvent) -> void:
+		if e is InputEventJoypadButton and e.pressed:
+			log.push_front("Кнопка %d" % e.button_index)
+		elif e is InputEventJoypadMotion and absf(e.axis_value) > 0.6 and e.axis >= 4:
+			if log.is_empty() or log[0] != "Ось %d" % e.axis:
+				log.push_front("Ось %d" % e.axis)
+		elif e is InputEventMouseButton and e.pressed:
+			log.push_front("Щелчок мыши %d (так может отзываться тачпад)" % e.button_index)
+		log = log.slice(0, 7)
+	func _process(_d: float) -> void:
+		queue_redraw()
+	func _draw() -> void:
+		var font := ThemeDB.fallback_font
+		var pads := Input.get_connected_joypads()
+		var title := "Геймпад не найден" if pads.is_empty() else Input.get_joy_name(pads[0])
+		draw_string(font, Vector2(0, 24), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 0.62, 0.2))
+		for s in 2:
+			var c := Vector2(110 + s * 240, 160)
+			draw_arc(c, 90, 0, TAU, 40, Color(1, 1, 1, 0.5), 2)
+			draw_arc(c, 90.0 * float(Game.settings.dz_left if s == 0 else Game.settings.dz_right), 0, TAU, 24, Color(1, 0.4, 0.3), 2)
+			if not pads.is_empty():
+				var v := Vector2(Input.get_joy_axis(pads[0], s * 2), Input.get_joy_axis(pads[0], s * 2 + 1))
+				draw_circle(c + v * 90.0, 10, Color(1, 0.62, 0.2))
+		for i in 2:
+			var v := Input.get_joy_axis(pads[0], 4 + i) if not pads.is_empty() else 0.0
+			draw_rect(Rect2(500 + i * 50, 70, 30, 180), Color(1, 1, 1, 0.2))
+			draw_rect(Rect2(500 + i * 50, 250 - 180 * clampf(v, 0.0, 1.0), 30, 180 * clampf(v, 0.0, 1.0)), Color(1, 0.62, 0.2))
+		for i in log.size():
+			draw_string(font, Vector2(640, 80 + i * 28), log[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 20)
+
 class MapView extends Control:
 	var main: Node
 	func _draw() -> void:
@@ -32,6 +65,9 @@ var main: Node
 var kind := ""
 var box: Control
 var root_theme := Theme.new()
+## Действие, для которого сейчас ждём новую кнопку.
+var capturing := ""
+var can_leave := false
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -53,6 +89,7 @@ func _ready() -> void:
 	theme = root_theme
 
 func close() -> void:
+	capturing = ""
 	if box:
 		box.queue_free()
 		box = null
@@ -141,17 +178,64 @@ func controls() -> void:
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 40)
 	v.add_child(g)
-	for row in [["Действие", "Клавиатура и мышь", "Геймпад PS / Xbox"], ["Ходьба", "WASD", "Левый стик"], ["Обзор", "Мышь", "Правый стик"],
-			["Бег", "Shift", "L3"], ["Прыжок / тормоз", "Space", "✕ / A"], ["Присесть", "Ctrl", "○ / B"], ["Взаимодействие", "E", "△ / Y"],
-			["Перезарядка", "R", "□ / X"], ["Огонь / газ", "ЛКМ", "R2 / RT"], ["Прицел / назад", "ПКМ", "L2 / LT"], ["Смена оружия", "Колесо, 1–7", "L1 R1 / LB RB"],
-			["Осмотр оружия", "V", "R3"], ["Фонарик", "F", "Крестовина ↑"], ["Аптечка", "Q", "Крестовина ↓"], ["Инвентарь", "Tab", "Крестовина →"],
-			["Карта", "M", "Share / View"], ["Меню", "Esc", "Options / Menu"]]:
+	var rows := [["Действие", "Клавиатура и мышь", "Геймпад"], ["Ходьба", "WASD", "Левый стик"], ["Обзор", "Мышь", "Правый стик"]]
+	for a in Game.REBINDABLE:
+		rows.append([a[1], Game.key_name(a[0], "key"), Game.key_name(a[0], "pad")])
+	rows.append(["Смена оружия", "Колесо, 1–7", ""])
+	for row in rows:
 		for cell in row:
 			var l := Label.new()
 			l.text = cell
 			l.add_theme_font_size_override("font_size", 18)
 			g.add_child(l)
 	_button(v, "Назад", pause, true)
+	_button(v, "Переназначить кнопки", bindings)
+	_button(v, "Проверка геймпада", pad_test)
+
+func bindings() -> void:
+	var v := _open("bindings", 0.9)
+	_label(v, "ПЕРЕНАЗНАЧЕНИЕ", 36, Color(1.0, 0.62, 0.2))
+	_label(v, "Выберите действие, затем нажмите клавишу или кнопку геймпада. Esc отменяет.", 18)
+	var first := true
+	for a in Game.REBINDABLE:
+		var id: String = a[0]
+		var b := _button(v, "%s:  %s  /  %s" % [a[1], Game.key_name(id, "key"), Game.key_name(id, "pad")], func(): pass, first)
+		b.pressed.connect(func():
+			b.text = "%s:  нажмите клавишу или кнопку…" % a[1]
+			_wait.call_deferred(id))
+		first = false
+	_button(v, "Сбросить к стандартным", func():
+		Game.settings.binds = {}
+		Game.apply_binds()
+		Game.save_settings()
+		bindings())
+	_button(v, "Назад", controls)
+
+func _wait(id: String) -> void:
+	get_viewport().gui_release_focus()
+	capturing = id
+
+func _input(e: InputEvent) -> void:
+	if capturing == "" or not e.is_pressed() or e.is_echo():
+		return
+	var trigger: bool = e is InputEventJoypadMotion and e.axis >= JOY_AXIS_TRIGGER_LEFT and e.axis_value > 0.6
+	if not (e is InputEventKey or e is InputEventJoypadButton or trigger):
+		return
+	get_viewport().set_input_as_handled()
+	var id := capturing
+	capturing = ""
+	if not (e is InputEventKey and e.physical_keycode == KEY_ESCAPE):
+		Game.rebind(id, e)
+	bindings()
+
+func pad_test() -> void:
+	var v := _open("padtest", 0.92)
+	_label(v, "ПРОВЕРКА ГЕЙМПАДА", 32, Color(1.0, 0.62, 0.2))
+	var t := PadTest.new()
+	t.custom_minimum_size = Vector2(1000, 280)
+	v.add_child(t)
+	_label(v, "Нажимайте кнопки и двигайте стики. Выход: Esc, Options или «Назад».", 18)
+	_button(v, "Назад", controls)
 
 func settings(back: String) -> void:
 	var v := _open("settings", 0.85)
@@ -184,6 +268,9 @@ func settings(back: String) -> void:
 	var sn := [0.3, 0.5, 0.75, 1.0, 1.3, 1.7, 2.2, 3.0]
 	cycle.call("Чувствительность мыши", "sens", sn, pct.call(sn))
 	cycle.call("Чувствительность стика", "pad_sens", sn, pct.call(sn))
+	var dz := [0.05, 0.1, 0.15, 0.2, 0.25, 0.35]
+	cycle.call("Мёртвая зона левого стика", "dz_left", dz, pct.call(dz))
+	cycle.call("Мёртвая зона правого стика", "dz_right", dz, pct.call(dz))
 	cycle.call("Инверсия вертикали", "invert", [false, true], yn)
 	var vol := [0.0, 0.3, 0.6, 0.9, 1.0]
 	cycle.call("Музыка", "music", vol, pct.call(vol))
@@ -209,7 +296,12 @@ func inventory() -> void:
 			first = false
 	_label(v, "ДОПОЛНИТЕЛЬНЫЕ ЗАДАНИЯ", 24, Color(1.0, 0.62, 0.2))
 	var outposts := ["saw", "quarry", "bridge"].filter(func(x): return st.cleared.has(x)).size()
-	_label(v, "Волчья напасть: %d/5 волков\nГолоса долины: %d/5 кассет (награда — снайперская)\nСвободные дороги: %d/3 аванпостов\nОхотник: шкуры оленей покупает торговец" % [mini(5, int(st.side.get("wolves", 0))), st.tapes.size(), outposts], 19)
+	var sides := ""
+	for id in main.quests.SIDES:
+		var s: Dictionary = main.quests.side(id)
+		var info: Dictionary = main.quests.SIDES[id]
+		sides += "%s: %s\n" % [info.title, "выполнено" if s.state == "done" else ("%d/%d" % [s.count, info.need] if s.state == "active" else "не взято (%s)" % info.name)]
+	_label(v, sides + "Голоса долины: %d/5 кассет (награда — снайперская)\nСвободные дороги: %d/3 аванпостов\nШкуры оленей покупает торговец" % [st.tapes.size(), outposts], 19)
 	_button(v, "Закрыть", close, first)
 
 func world_map() -> void:
@@ -233,6 +325,8 @@ func world_map() -> void:
 
 func dialog(speaker: String, text: String, options: Array) -> void:
 	var v := _open("dialog", 0.55)
+	# закрыть по Esc можно, только если есть вариант без последствий
+	can_leave = options.any(func(o): return not (o[1] as Callable).is_valid())
 	_label(v, speaker, 30, Color(1.0, 0.62, 0.2))
 	_label(v, text, 22)
 	Sfx.speak(text)
@@ -253,6 +347,9 @@ func back() -> void:
 	match kind:
 		"pause", "inventory", "map": close()
 		"controls": pause()
+		"bindings", "padtest": controls()
+		"dialog":
+			if can_leave: close()
 		"settings":
 			if main.in_game: pause()
 			else: main_menu()

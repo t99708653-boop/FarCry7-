@@ -27,6 +27,10 @@ var grass_at := Vector3(1e9, 0, 0)
 var noise := FastNoiseLite.new()
 var big := FastNoiseLite.new()
 var lamps: Array[OmniLight3D] = []
+var graph := Roads.new()
+var signs: Array = []
+## Места парковки: [позиция, угол].
+var parking: Array = []
 
 func _ready() -> void:
 	noise.seed = 1312
@@ -44,8 +48,11 @@ func _ready() -> void:
 	_gen_heights()
 	_build_terrain()
 	_build_water()
+	graph.build(roads)
 	_build_places()
 	_build_bridges()
+	_build_road_surface()
+	_build_infrastructure()
 	_build_vegetation()
 	_build_sky()
 	_build_pickups()
@@ -282,13 +289,34 @@ func _campfire(p: Vector3) -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	add_child(glow.node(m))
 
+func near_road(p: Vector3, dist: float) -> bool:
+	var q := Vector2(p.x, p.z)
+	for r in roads:
+		if World.seg_dist(q, r)[0] < dist:
+			return true
+	return false
+
+## Углы, под которыми дороги пересекают ограду: там нужны ворота.
+func _gates(c: Vector3, r: float) -> Array:
+	var out := [PI / 2, -PI / 2]
+	for line in roads:
+		for i in line.size() - 1:
+			var a: Vector2 = line[i]
+			var b: Vector2 = line[i + 1]
+			var steps := int(a.distance_to(b) / 2.0) + 1
+			for s in steps + 1:
+				var p := a.lerp(b, float(s) / steps) - Vector2(c.x, c.z)
+				if absf(p.length() - r) < 1.5:
+					out.append(atan2(p.y, p.x))
+	return out
+
 func _fence(k: MeshKit, c: Vector3, r: float, gates: Array) -> void:
 	var count := int(TAU * r / 3.2)
 	for i in count:
 		var a := TAU * i / count
 		var skip := false
 		for g in gates:
-			if absf(angle_difference(a, g)) < 5.0 / r:
+			if absf(angle_difference(a, g)) < 6.5 / r:
 				skip = true
 		if skip:
 			continue
@@ -327,6 +355,13 @@ func _build_places() -> void:
 				for i in count:
 					var a := TAU * i / count + 0.35
 					var p := c + Vector3(cos(a), 0, sin(a)) * r * 0.72
+					for attempt in 12:
+						if not near_road(p, 10.0):
+							break
+						a += 0.17
+						p = c + Vector3(cos(a), 0, sin(a)) * r * 0.72
+					if near_road(p, 10.0):
+						continue
 					PropModels.house(k, p, atan2(c.x - p.x, c.z - p.z), rng.randf_range(5.5, 7.5), rng.randf_range(5.0, 6.0), walls[i % 4], roofs[i % 3])
 					covers.append(p + Vector3(cos(a + 0.4), 0, sin(a + 0.4)) * 4.5)
 				k.tube(c + Vector3(6, -0.3, 2), c + Vector3(6, 1.0, 2), 1.1, 1.1, PropModels.CONCRETE, 10)
@@ -335,6 +370,7 @@ func _build_places() -> void:
 					k.box(c + Vector3(x, 1.4, 2), Vector3(0.14, 2.2, 0.14), PropModels.WOOD)
 				for i in 10:
 					var p := c + Vector3(rng.randf_range(-r, r) * 0.45, 0, rng.randf_range(-r, r) * 0.45)
+					if near_road(p, 5.0): continue
 					if i % 2 == 0: PropModels.crate(k, p, rng.randf_range(0.6, 1.1), rng.randf() * PI)
 					else: PropModels.barrel(k, p, Color(0.2, 0.3, 0.4))
 					covers.append(p)
@@ -344,7 +380,7 @@ func _build_places() -> void:
 					for gz in [-2, -1, 1, 2]:
 						var p := c + Vector3(gx * 27.0, 0, gz * 25.0)
 						p.y = height(p.x, p.z)
-						if World.seg_dist(Vector2(p.x, p.z), roads[0])[0] < 11.0 or World.seg_dist(Vector2(p.x, p.z), roads[3])[0] < 11.0:
+						if near_road(p, 11.0):
 							continue
 						if (gx + gz) % 3 == 0:
 							PropModels.house(k, p, PI if gz > 0 else 0.0, 9.0, 7.0, walls[rng.randi() % 4], roofs[1], rng.randf() < 0.3)
@@ -356,10 +392,23 @@ func _build_places() -> void:
 				for i in 14:
 					var p := c + Vector3(rng.randf_range(-30, 30), 0, rng.randf_range(-30, 30))
 					p.y = height(p.x, p.z)
+					if near_road(p, 5.0): continue
 					if i % 2 == 0: PropModels.sandbags(k, p, rng.randf() * PI)
 					else: PropModels.crate(k, p, 1.1, rng.randf())
 					covers.append(p)
 				_campfire(c + Vector3(4, 0, 9))
+			"hamlet":
+				var placed := 0
+				for i in 10:
+					var a := TAU * i / 10 + 0.5
+					var p := c + Vector3(cos(a), 0, sin(a)) * r * 0.72
+					p.y = height(p.x, p.z)
+					if placed >= 3 or near_road(p, 9.0) or (i > 0 and i % 3 != 0):
+						continue
+					placed += 1
+					PropModels.house(k, p, atan2(c.x - p.x, c.z - p.z), 6.0, 5.0, walls[(i + 1) % 4], roofs[i % 3])
+					PropModels.crate(k, p + Vector3(cos(a + 1.2), 0, sin(a + 1.2)) * 5.0, 0.8, a)
+					covers.append(p + Vector3(cos(a + 0.5), 0, sin(a + 0.5)) * 4.0)
 			"outpost":
 				PropModels.tower(k, c + Vector3(-r * 0.5, 0, -r * 0.4))
 				PropModels.tent(k, c + Vector3(r * 0.4, 0, -r * 0.3), 0.4)
@@ -372,20 +421,24 @@ func _build_places() -> void:
 					var a := TAU * i / 8 + 0.2
 					var p := c + Vector3(cos(a), 0, sin(a)) * r * 0.62
 					p.y = height(p.x, p.z)
+					if near_road(p, 5.0): continue
 					if i % 3 == 0: PropModels.crate(k, p, 1.2, a)
 					else: PropModels.sandbags(k, p, -a + PI / 2)
 					covers.append(p)
 				for i in 4:
-					PropModels.barrel(k, c + Vector3(3 + i, 0, -6))
+					var bp := c + Vector3(3 + i, 0, -6)
+					if not near_road(bp, 3.0):
+						PropModels.barrel(k, bp)
 				_campfire(c)
 			"base", "station":
-				_fence(k, c, r, [PI / 2, -PI / 2, 0.6])
+				_fence(k, c, r, _gates(c, r))
 				for x in [-0.45, 0.45]:
 					PropModels.house(k, c + Vector3(x * r, 0, -r * 0.35), 0.0, 13, 8, Color(0.4, 0.42, 0.34), roofs[1])
 				PropModels.tower(k, c + Vector3(-r * 0.62, 0, r * 0.5))
 				PropModels.tower(k, c + Vector3(r * 0.62, 0, -r * 0.5))
 				for i in 14:
 					var p := c + Vector3(rng.randf_range(-r, r) * 0.55, 0, rng.randf_range(-r * 0.1, r * 0.6))
+					if near_road(p, 5.0): continue
 					if i % 3 == 0: PropModels.sandbags(k, p, rng.randf() * PI)
 					elif i % 3 == 1: PropModels.crate(k, p, 1.2, rng.randf())
 					else: PropModels.barrel(k, p)
@@ -441,6 +494,172 @@ func _build_places() -> void:
 						k.box(p + Vector3(0, 1.6, 0), Vector3(1.2, 3.6 + (i % 3), 0.7), Color(0.35, 0.38, 0.36), Vector3(0.06 * (i % 3 - 1), -a, 0.05), true)
 					k.box(c + Vector3(0, 0.4, 0), Vector3(2.4, 0.8, 1.4), Color(0.3, 0.32, 0.3), Vector3.ZERO, true)
 		add_child(k.body(null, 650.0))
+
+# ---------- дорожное полотно и инфраструктура ----------
+
+func road_y(x: float, z: float) -> float:
+	return maxf(height(x, z) + 0.09, 1.25)
+
+## Асфальт с разметкой и грунтовые колеи поверх рельефа, участками для отсечения.
+func _build_road_surface() -> void:
+	var asphalt: Array = Game.level.asphalt
+	var flat := StandardMaterial3D.new()
+	flat.vertex_color_use_as_albedo = true
+	flat.albedo_texture = load("res://Textures/detail.png")
+	flat.uv1_triplanar = true
+	flat.uv1_scale = Vector3.ONE * 0.4
+	for ri in roads.size():
+		var hard: bool = ri in asphalt or asphalt.has(float(ri))
+		var line: Array = roads[ri]
+		for s in line.size() - 1:
+			var a: Vector2 = line[s]
+			var b: Vector2 = line[s + 1]
+			var length := a.distance_to(b)
+			var dir := (b - a) / length
+			var nrm := Vector2(-dir.y, dir.x)
+			var start := 0.0
+			while start < length:
+				var k := MeshKit.new()
+				var mid := a + dir * minf(length, start + 30.0)
+				var origin := Vector3(mid.x, 0, mid.y)
+				var t := start
+				while t < minf(length, start + 60.0):
+					var t2 := minf(length, t + 2.0)
+					var strips := [[-3.2, 0.0, Color(0.2, 0.2, 0.21)], [0.0, 3.2, Color(0.2, 0.2, 0.21)]] if hard else [[-1.5, -0.6, Color(0.36, 0.27, 0.18)], [0.6, 1.5, Color(0.36, 0.27, 0.18)]]
+					if hard:
+						strips.append([-2.95, -2.75, Color(0.85, 0.85, 0.8)])
+						strips.append([2.75, 2.95, Color(0.85, 0.85, 0.8)])
+						if fmod(t, 6.0) < 3.0:
+							strips.append([-0.1, 0.1, Color(0.95, 0.8, 0.2)])
+					for i in strips.size():
+						var st: Array = strips[i]
+						var lift := 0.015 if hard and i > 1 else 0.0
+						var q: Array = []
+						for pair in [[t, st[0]], [t2, st[0]], [t2, st[1]], [t, st[1]]]:
+							var p: Vector2 = a + dir * pair[0] + nrm * pair[1]
+							q.append(Vector3(p.x, road_y(p.x, p.y) + lift, p.y) - origin)
+						k.quad(q[0], q[1], q[2], q[3], st[2], Vector3.UP)
+					t = t2
+				var mi := k.node(flat)
+				mi.position = origin
+				mi.visibility_range_end = 320.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mi)
+				start += 60.0
+
+func _label(text: String, at: Vector3, yaw: float) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 72
+	l.pixel_size = 0.006
+	l.outline_size = 0
+	l.modulate = Color(0.08, 0.1, 0.12)
+	l.position = at
+	l.rotation.y = yaw
+	l.double_sided = false
+	l.visibility_range_end = 90.0
+	add_child(l)
+
+## Знаки с названиями, остановки, АЗС, киоски, стоянки и посты на дорогах.
+func _build_infrastructure() -> void:
+	var k := MeshKit.new()
+	for pl in Game.level.places:
+		if pl.type in ["secret", "cave"]:
+			continue
+		var c := Vector2(pl.x, pl.z)
+		var placed := 0
+		for line in roads:
+			for i in line.size() - 1:
+				var a: Vector2 = line[i]
+				var b: Vector2 = line[i + 1]
+				for end in [[a, b], [b, a]]:
+					if placed >= 3 or end[0].distance_to(c) > 2.0:
+						continue
+					var dir: Vector2 = (end[1] - end[0]).normalized()
+					var p: Vector2 = c + dir * (float(pl.r) + 10.0) + Vector2(-dir.y, dir.x) * 5.0
+					var at := ground(p.x, p.y)
+					var yaw := atan2(dir.x, dir.y)
+					var face := Basis(Vector3.UP, yaw)
+					k.box(at + Vector3(0, 1.0, 0), Vector3(0.14, 2.0, 0.14), PropModels.METAL)
+					k.box(at + Vector3(0, 2.25, 0), Vector3(2.8, 0.75, 0.08), Color(0.9, 0.9, 0.85), Vector3(0, yaw, 0))
+					_label(pl.name.capitalize(), at + Vector3(0, 2.25, 0) + face.z * 0.06, yaw)
+					_label(pl.name.capitalize(), at + Vector3(0, 2.25, 0) - face.z * 0.06, yaw + PI)
+					signs.append(at)
+					placed += 1
+	# стоянки у крупных поселений
+	for id in ["olhovka", "brod", "vysh", "town", "town", "lipki", "mill"]:
+		var pl := Game.place(id)
+		var n := parking.filter(func(x): return x[2] == id).size()
+		for attempt in 24:
+			var a := attempt * 0.9 + n * 2.6
+			var p := Vector3(pl.x, 0, pl.z) + Vector3(cos(a), 0, sin(a)) * (float(pl.r) * 0.45 + 6.0)
+			p.y = height(p.x, p.z)
+			if near_road(p, 7.0) or _blocked(p):
+				continue
+			k.box(p + Vector3(0, 0.02, 0), Vector3(4.4, 0.08, 6.4), Color(0.24, 0.24, 0.25))
+			for s in [-2.1, 2.1]:
+				k.box(p + Vector3(s, 0.08, 0), Vector3(0.12, 0.02, 5.8), Color(0.85, 0.85, 0.8))
+			parking.append([p, 0.0, id])
+			break
+	# автобусные остановки и киоски вдоль асфальта
+	for spot in [Vector2(-52, 272), Vector2(82, -40), Vector2(228, 172), Vector2(-42, -258)]:
+		var at := _roadside(spot, 7.5)
+		var p: Vector3 = at[0]
+		var yaw: float = at[1]
+		var b := Basis(Vector3.UP, yaw)
+		k.box(p + b * Vector3(0, 1.2, 1.0), Vector3(3.2, 2.4, 0.15), Color(0.3, 0.45, 0.55), Vector3(0, yaw, 0), true)
+		k.box(p + b * Vector3(0, 2.45, 0.35), Vector3(3.6, 0.12, 1.8), PropModels.METAL, Vector3(0, yaw, 0))
+		k.box(p + b * Vector3(0, 0.45, 0.6), Vector3(2.6, 0.12, 0.5), PropModels.WOOD, Vector3(0, yaw, 0))
+	# АЗС у развилки
+	var fuel := _roadside(Vector2(30, -215), 13.0)
+	var f: Vector3 = fuel[0]
+	for x in [-3.5, 3.5]:
+		k.box(f + Vector3(x, 1.9, 0), Vector3(0.3, 3.8, 0.3), PropModels.CONCRETE, Vector3.ZERO, true)
+		k.box(f + Vector3(x * 0.4, 0.8, 0), Vector3(0.7, 1.6, 0.5), Color(0.75, 0.15, 0.1), Vector3.ZERO, true)
+	k.box(f + Vector3(0, 3.9, 0), Vector3(9.0, 0.4, 5.5), Color(0.85, 0.82, 0.7))
+	PropModels.house(k, f + Vector3(0, 0, -7.5), 0.0, 6.0, 4.5, Color(0.65, 0.65, 0.6), Color(0.6, 0.18, 0.12))
+	_label("АЗС «Вельгар»", f + Vector3(0, 3.9, 2.8), 0.0)
+	# военные посты: мешки, будка и шлагбаум на обочине
+	for post in Game.level.posts:
+		var at := _roadside(Vector2(post[0], post[1]), 7.0)
+		var p: Vector3 = at[0]
+		var yaw: float = at[1]
+		var b := Basis(Vector3.UP, yaw)
+		PropModels.sandbags(k, p + b * Vector3(-2.5, 0, -1.0), yaw)
+		PropModels.sandbags(k, p + b * Vector3(2.5, 0, -1.0), yaw)
+		PropModels.crate(k, p + b * Vector3(0, 0, 2.0), 1.0, yaw)
+		k.box(p + b * Vector3(-1.0, 1.0, -2.6), Vector3(2.6, 0.12, 0.12), Color(0.85, 0.2, 0.1), Vector3(0, yaw, 0.35))
+		covers.append(p + b * Vector3(-2.5, 0, 0.4))
+		covers.append(p + b * Vector3(2.5, 0, 0.4))
+	add_child(k.body(null, 300.0))
+
+## Точка на обочине и разворот лицом к дороге.
+func _roadside(near: Vector2, off: float) -> Array:
+	var best := 1e9
+	var q := Vector2.ZERO
+	var dir := Vector2.RIGHT
+	for line in roads:
+		for i in line.size() - 1:
+			var p := Geometry2D.get_closest_point_to_segment(near, line[i], line[i + 1])
+			if near.distance_to(p) < best:
+				best = near.distance_to(p)
+				q = p
+				dir = (line[i + 1] - line[i]).normalized()
+	var nrm := Vector2(-dir.y, dir.x)
+	if nrm.dot(near - q) < 0.0:
+		nrm = -nrm
+	var at := q + nrm * off
+	return [ground(at.x, at.y), atan2(nrm.x, nrm.y)]
+
+## Занято ли место домом или другой постройкой.
+func _blocked(p: Vector3) -> bool:
+	for body in get_children():
+		if body is StaticBody3D:
+			for cs in body.get_children():
+				if cs is CollisionShape3D and cs.shape is BoxShape3D:
+					if Vector2(cs.position.x - p.x, cs.position.z - p.z).length() < maxf(cs.shape.size.x, cs.shape.size.z) * 0.5 + 4.0:
+						return true
+	return false
 
 # ---------- растительность ----------
 

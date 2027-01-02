@@ -13,11 +13,17 @@ var mouse_acc := Vector2.ZERO
 var crouching := false
 var pad_crouch := false
 var pad_sprint := false
+var sprint_moved := false
 var vehicle: Node3D
 var step_dist := 0.0
 var hurt_t := 0.0
 var shake := 0.0
 var dead := false
+var key_crouch := false
+var key_sprint := false
+## Короткая блокировка после меню, чтобы кнопка не сработала дважды.
+var lock_t := 0.0
+var toggle_t := 0.0
 
 func _ready() -> void:
 	collision_layer = 4
@@ -45,19 +51,27 @@ func _ready() -> void:
 	cam.add_child(torch)
 
 func _unhandled_input(e: InputEvent) -> void:
-	if dead or not main.playing():
+	if e is InputEventKey:
+		if e.is_action("crouch"): key_crouch = e.pressed
+		if e.is_action("sprint"): key_sprint = e.pressed
+	if dead or not main.playing() or lock_t > 0.0 or e.is_echo():
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		look(e.screen_relative)
-	elif e is InputEventMouseButton and e.pressed and vehicle == null:
+		return
+	if e is InputEventMouseButton and e.pressed and vehicle == null:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cycle(-1)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			cycle(1)
-	elif e.is_action_pressed("prev_weapon") and vehicle == null:
+	if e.is_action_pressed("prev_weapon") and vehicle == null:
 		cycle(-1)
-	elif e.is_action_pressed("next_weapon") and vehicle == null:
+	elif e.is_action_pressed("next_weapon") and vehicle == null and _once():
 		cycle(1)
+	elif e.is_action_pressed("holster") and vehicle == null and _once():
+		weapons.toggle_holster()
+	elif e.is_action_pressed("grenade") and vehicle == null and _once():
+		throw_grenade()
 	elif e.is_action_pressed("flash"):
 		torch.visible = not torch.visible
 		Sfx.play("ui")
@@ -67,14 +81,32 @@ func _unhandled_input(e: InputEvent) -> void:
 		weapons.inspect()
 	elif e.is_action_pressed("heal"):
 		heal()
-	elif e is InputEventJoypadButton and e.pressed and e.is_action("crouch"):
+	elif not e is InputEventKey and e.is_action_pressed("crouch") and _once():
 		pad_crouch = not pad_crouch
-	elif e is InputEventJoypadButton and e.pressed and e.is_action("sprint"):
+	elif not e is InputEventKey and e.is_action_pressed("sprint"):
 		pad_sprint = true
 	else:
 		for i in 7:
 			if e.is_action_pressed("slot%d" % (i + 1)):
 				select(WeaponSystem.ORDER[i])
+
+func _once() -> bool:
+	if toggle_t > 0.0:
+		return false
+	toggle_t = 0.15
+	return true
+
+func throw_grenade() -> void:
+	if int(Game.state.grenades) <= 0:
+		Game.say("Гранат нет")
+		return
+	Game.state.grenades = int(Game.state.grenades) - 1
+	var g := Grenade.new()
+	g.main = main
+	main.world.add_child(g)
+	g.global_position = cam.global_position + forward() * 0.6
+	g.vel = forward() * 15.0 + Vector3(0, 3.5, 0)
+	Sfx.play("swing")
 
 func look(rel: Vector2) -> void:
 	var s: float = 0.0022 * Game.settings.sens * (cam.fov / 75.0)
@@ -90,9 +122,10 @@ func _pad_look(delta: float) -> void:
 		if v.length() > best.length():
 			best = v
 	var len := best.length()
-	if len < 0.15:
+	var dz: float = Game.settings.dz_right
+	if len < dz:
 		return
-	var k := pow(clampf((len - 0.15) / 0.85, 0.0, 1.0), 2.0)
+	var k := pow(clampf((len - dz) / (1.0 - dz), 0.0, 1.0), 2.0)
 	var out := best / len * k * float(Game.settings.pad_sens) * (cam.fov / 75.0) * delta
 	var q := PhysicsRayQueryParameters3D.create(cam.global_position, cam.global_position + forward() * 70.0, 1 | 2, [get_rid()])
 	var h := get_world_3d().direct_space_state.intersect_ray(q)
@@ -190,16 +223,20 @@ func _physics_process(delta: float) -> void:
 		return
 	var input := Input.get_vector("left", "right", "forward", "back")
 	var dir := Basis(Vector3.UP, yaw) * Vector3(input.x, 0, input.y)
-	crouching = Input.is_key_pressed(KEY_CTRL) or pad_crouch
+	crouching = key_crouch or pad_crouch
 	var cap: CapsuleShape3D = shape.shape
 	var h := 1.2 if crouching else 1.8
 	if not is_equal_approx(cap.height, h):
 		cap.height = h
 		shape.position.y = h / 2
 	var water := global_position.y < -0.8
-	if input.y > -0.3:
+	# L3 можно нажать и до, и во время движения; бег выключается при остановке
+	if input.y <= -0.3:
+		sprint_moved = true
+	elif sprint_moved:
 		pad_sprint = false
-	var sprint := (Input.is_key_pressed(KEY_SHIFT) or pad_sprint) and input.y < 0.0 and not crouching and weapons.ads < 0.5
+		sprint_moved = false
+	var sprint := (key_sprint or pad_sprint) and input.y < 0.0 and not crouching and weapons.ads < 0.5
 	var speed := 2.2 if crouching else (7.0 if sprint else 4.2)
 	if weapons.ads > 0.5:
 		speed = minf(speed, 2.6)
@@ -210,7 +247,7 @@ func _physics_process(delta: float) -> void:
 	if water:
 		velocity.y = lerpf(velocity.y, (-1.15 - global_position.y) * 2.0 + (3.0 if Input.is_action_pressed("jump") else 0.0), delta * 5.0)
 	elif is_on_floor():
-		velocity.y = 5.4 if Input.is_action_just_pressed("jump") else 0.0
+		velocity.y = 5.4 if Input.is_action_just_pressed("jump") and lock_t <= 0.0 else 0.0
 	else:
 		velocity.y -= 14.0 * delta
 	move_and_slide()
@@ -227,12 +264,14 @@ func _physics_process(delta: float) -> void:
 			var id := "splash" if global_position.y < 0.0 else ("step_road" if global_position.y < 1.4 else "step_grass")
 			Sfx.play(id, -12.0 if crouching else -6.0)
 			if not crouching:
-				main.director.noise(global_position, 14.0 if sprint else 7.0)
+				main.director.noise(global_position, 14.0 if sprint else 7.0, false)
 
 func _process(delta: float) -> void:
 	if not main.playing():
 		return
 	hurt_t = maxf(0.0, hurt_t - delta)
+	lock_t -= delta
+	toggle_t -= delta
 	shake = move_toward(shake, 0.0, delta * 0.12)
 	if not dead and float(Game.state.hp) < Game.max_hp() * 0.35:
 		Game.state.hp = float(Game.state.hp) + delta * 2.0
@@ -251,7 +290,7 @@ func _process(delta: float) -> void:
 	cam.rotation = Vector3(pitch, yaw, 0) + jitter
 	var armed := not dead and (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Game.pad_active)
 	var aiming := armed and Input.is_action_pressed("aim")
-	if armed and Input.is_action_pressed("fire"):
+	if armed and lock_t <= 0.0 and Input.is_action_pressed("fire"):
 		weapons.try_fire(Input.is_action_just_pressed("fire"))
 	weapons.reload_speed = 1.0 + (Game.level_num() - 1) * 0.05
 	weapons.update(delta, aiming, Vector2(velocity.x, velocity.z).length(), mouse_acc)

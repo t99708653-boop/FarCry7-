@@ -8,60 +8,47 @@ const SAVE := "user://save.json"
 const CFG := "user://settings.cfg"
 
 var settings := {"sens": 1.0, "invert": false, "quality": 1, "scale": 0.85, "distance": 260.0,
-	"dynamic": true, "pad_sens": 1.0, "music": 0.6, "sfx": 0.9, "voice": true, "fps": false}
+	"dynamic": true, "pad_sens": 1.0, "dz_left": 0.2, "dz_right": 0.15, "binds": {}, "music": 0.6, "sfx": 0.9, "voice": true, "fps": false}
 var state := {}
 var level := {}
 var paused_ui := false
 ## true, когда последним использовали геймпад (для подсказок на экране).
 var pad_active := false
 
-## Геймпады PS4/PS5/Xbox: Godot приводит их к единой раскладке.
+## Клавиши по умолчанию.
+const ACTIONS := {
+	"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "sprint": KEY_SHIFT,
+	"jump": KEY_SPACE, "grenade": KEY_G, "holster": KEY_H, "crouch": KEY_CTRL, "use": KEY_E, "flash": KEY_F, "reload": KEY_R,
+	"inventory": KEY_TAB, "map": KEY_M, "menu": KEY_ESCAPE, "inspect": KEY_V, "heal": KEY_Q,
+	"slot1": KEY_1, "slot2": KEY_2, "slot3": KEY_3, "slot4": KEY_4, "slot5": KEY_5, "slot6": KEY_6, "slot7": KEY_7}
+
+## Раскладка геймпада по умолчанию (PS4/PS5; Xbox приводится Godot к той же схеме).
 const PAD_BUTTONS := {
-	"jump": JOY_BUTTON_A, "crouch": JOY_BUTTON_B, "reload": JOY_BUTTON_X, "use": JOY_BUTTON_Y,
+	"jump": JOY_BUTTON_A, "crouch": JOY_BUTTON_B, "reload": JOY_BUTTON_X, "next_weapon": JOY_BUTTON_Y,
+	"use": JOY_BUTTON_LEFT_SHOULDER, "grenade": JOY_BUTTON_RIGHT_SHOULDER,
 	"sprint": JOY_BUTTON_LEFT_STICK, "inspect": JOY_BUTTON_RIGHT_STICK,
-	"prev_weapon": JOY_BUTTON_LEFT_SHOULDER, "next_weapon": JOY_BUTTON_RIGHT_SHOULDER,
-	"flash": JOY_BUTTON_DPAD_UP, "heal": JOY_BUTTON_DPAD_DOWN, "inventory": JOY_BUTTON_DPAD_RIGHT,
-	"map": JOY_BUTTON_BACK, "menu": JOY_BUTTON_START}
+	"flash": JOY_BUTTON_DPAD_UP, "heal": JOY_BUTTON_DPAD_DOWN, "holster": JOY_BUTTON_DPAD_LEFT,
+	"inventory": JOY_BUTTON_DPAD_RIGHT, "map": JOY_BUTTON_TOUCHPAD, "menu": JOY_BUTTON_START}
 const PAD_AXES := {
 	"forward": [JOY_AXIS_LEFT_Y, -1.0], "back": [JOY_AXIS_LEFT_Y, 1.0],
 	"left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0],
 	"aim": [JOY_AXIS_TRIGGER_LEFT, 1.0], "fire": [JOY_AXIS_TRIGGER_RIGHT, 1.0]}
-
-const ACTIONS := {
-	"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D, "sprint": KEY_SHIFT,
-	"jump": KEY_SPACE, "crouch": KEY_CTRL, "use": KEY_E, "flash": KEY_F, "reload": KEY_R,
-	"inventory": KEY_TAB, "map": KEY_M, "menu": KEY_ESCAPE, "inspect": KEY_V, "heal": KEY_Q,
-	"slot1": KEY_1, "slot2": KEY_2, "slot3": KEY_3, "slot4": KEY_4, "slot5": KEY_5, "slot6": KEY_6, "slot7": KEY_7}
+## Действия, которые можно переназначить.
+const REBINDABLE := [["use", "Взаимодействие"], ["jump", "Прыжок / тормоз"], ["crouch", "Присесть"], ["sprint", "Бег"],
+	["reload", "Перезарядка"], ["next_weapon", "Следующее оружие"], ["holster", "Убрать / достать оружие"], ["grenade", "Граната"],
+	["fire", "Огонь"], ["aim", "Прицел"], ["inspect", "Осмотр оружия"], ["flash", "Фонарик"], ["heal", "Аптечка"],
+	["map", "Карта"], ["inventory", "Инвентарь"], ["menu", "Пауза"]]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for a in ACTIONS:
 		InputMap.add_action(a)
-		var e := InputEventKey.new()
-		e.physical_keycode = ACTIONS[a]
-		InputMap.action_add_event(a, e)
-	for pair in [["fire", MOUSE_BUTTON_LEFT], ["aim", MOUSE_BUTTON_RIGHT]]:
-		InputMap.add_action(pair[0])
-		var m := InputEventMouseButton.new()
-		m.button_index = pair[1]
-		InputMap.action_add_event(pair[0], m)
-	for a in ["prev_weapon", "next_weapon"]:
+	for a in ["prev_weapon", "next_weapon", "fire", "aim"]:
 		InputMap.add_action(a)
-	for a in PAD_BUTTONS:
-		var b := InputEventJoypadButton.new()
-		b.button_index = PAD_BUTTONS[a]
-		b.device = -1
-		InputMap.action_add_event(a, b)
-	for a in PAD_AXES:
-		var ax := InputEventJoypadMotion.new()
-		ax.axis = PAD_AXES[a][0]
-		ax.axis_value = PAD_AXES[a][1]
-		ax.device = -1
-		InputMap.action_add_event(a, ax)
-		InputMap.action_set_deadzone(a, 0.25)
 	var f := FileAccess.open("res://Levels/ashridge.json", FileAccess.READ)
 	level = JSON.parse_string(f.get_as_text())
 	load_settings()
+	apply_binds()
 	new_state()
 
 func _input(e: InputEvent) -> void:
@@ -70,15 +57,106 @@ func _input(e: InputEvent) -> void:
 	elif e is InputEventKey or e is InputEventMouseButton:
 		pad_active = false
 
-## Подпись кнопки для подсказок.
-func key_name(action: String) -> String:
-	var keys := {"use": "E", "reload": "R", "heal": "Q", "map": "M", "menu": "Esc"}
-	var pad := {"use": "△ / Y", "reload": "□ / X", "heal": "D-pad ↓", "map": "Share / View", "menu": "Options / Menu"}
-	return (pad if pad_active else keys).get(action, action)
+## Строит карту ввода из раскладки по умолчанию и переназначений игрока.
+func apply_binds() -> void:
+	var binds: Dictionary = settings.binds
+	for a in InputMap.get_actions():
+		if str(a).begins_with("ui_"):
+			continue
+		InputMap.action_erase_events(a)
+		var key: int = int(binds.get(a + ":key", ACTIONS.get(a, 0)))
+		if key != 0:
+			var k := InputEventKey.new()
+			k.physical_keycode = key
+			InputMap.action_add_event(a, k)
+		if a in ["fire", "aim"] and not binds.has(a + ":key"):
+			var m := InputEventMouseButton.new()
+			m.button_index = MOUSE_BUTTON_LEFT if a == "fire" else MOUSE_BUTTON_RIGHT
+			InputMap.action_add_event(a, m)
+		var pad: Array = binds.get(a + ":pad", [])
+		# Android не всегда передаёт тачпад, поэтому Share тоже открывает карту, пока свободна
+		if a == "map" and not binds.values().any(func(v): return v is Array and v.size() > 1 and v[0] == "b" and int(v[1]) == JOY_BUTTON_BACK):
+			var share := InputEventJoypadButton.new()
+			share.button_index = JOY_BUTTON_BACK
+			InputMap.action_add_event(a, share)
+		if pad.is_empty():
+			if PAD_BUTTONS.has(a): pad = ["b", PAD_BUTTONS[a]]
+			elif PAD_AXES.has(a): pad = ["a", PAD_AXES[a][0], PAD_AXES[a][1]]
+		if not pad.is_empty():
+			if pad[0] == "b":
+				var j := InputEventJoypadButton.new()
+				j.button_index = int(pad[1])
+				j.device = -1
+				InputMap.action_add_event(a, j)
+			else:
+				var ax := InputEventJoypadMotion.new()
+				ax.axis = int(pad[1])
+				ax.axis_value = float(pad[2])
+				ax.device = -1
+				InputMap.action_add_event(a, ax)
+		var stick: bool = a in ["forward", "back", "left", "right"]
+		InputMap.action_set_deadzone(a, float(settings.dz_left) if stick else 0.35)
+
+## Назначает клавишу или кнопку; прежний владелец той же кнопки получает старую.
+func rebind(action: String, e: InputEvent) -> void:
+	var binds: Dictionary = settings.binds.duplicate()
+	var slot := ":key" if e is InputEventKey else ":pad"
+	var value: Variant
+	if e is InputEventKey:
+		value = e.physical_keycode
+	elif e is InputEventJoypadButton:
+		value = ["b", e.button_index]
+	else:
+		value = ["a", e.axis, signf(e.axis_value)]
+	var old: Variant = _bound(action, slot)
+	for other in REBINDABLE:
+		if other[0] != action and str(_bound(other[0], slot)) == str(value):
+			binds[other[0] + slot] = old
+	binds[action + slot] = value
+	settings.binds = binds
+	apply_binds()
+	save_settings()
+
+func _bound(action: String, slot: String) -> Variant:
+	for e in InputMap.action_get_events(action):
+		if slot == ":key" and e is InputEventKey:
+			return e.physical_keycode
+		if slot == ":pad" and e is InputEventJoypadButton:
+			return ["b", e.button_index]
+		if slot == ":pad" and e is InputEventJoypadMotion:
+			return ["a", e.axis, signf(e.axis_value)]
+	return 0 if slot == ":key" else []
+
+func is_xbox() -> bool:
+	for d in Input.get_connected_joypads():
+		var n := Input.get_joy_name(d).to_lower()
+		if "xbox" in n or "x-box" in n or "xinput" in n:
+			return true
+	return false
+
+## Подпись кнопки с учётом того, чем играют и что переназначено.
+func key_name(action: String, force := "") -> String:
+	var pad := pad_active if force == "" else force == "pad"
+	var v: Variant = _bound(action, ":pad" if pad else ":key")
+	if not pad:
+		if int(v) == 0:
+			return {"fire": "ЛКМ", "aim": "ПКМ", "next_weapon": "колесо"}.get(action, "—")
+		return OS.get_keycode_string(int(v))
+	if v.is_empty():
+		return "—"
+	var xb := is_xbox()
+	if v[0] == "a":
+		return {4: "LT" if xb else "L2", 5: "RT" if xb else "R2"}.get(int(v[1]), "Стик %d" % int(v[1]))
+	var ps := ["✕", "○", "□", "△", "Share", "PS", "Options", "L3", "R3", "L1", "R1", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"]
+	var xs := ["A", "B", "X", "Y", "View", "Xbox", "Menu", "LS", "RS", "LB", "RB", "D-pad ↑", "D-pad ↓", "D-pad ←", "D-pad →"]
+	var i := int(v[1])
+	if i == JOY_BUTTON_TOUCHPAD:
+		return "Тачпад"
+	return (xs if xb else ps)[i] if i < ps.size() else "Кнопка %d" % i
 
 func new_state() -> void:
 	state = {"quest": 0, "step": 0, "hp": 100.0, "money": 150, "xp": 0, "rep": 0,
-		"medkits": 2, "skins": 0, "tapes": [], "cleared": [], "killed": [], "side": {},
+		"medkits": 2, "skins": 0, "grenades": 3, "drops": [], "sides": {}, "tapes": [], "cleared": [], "killed": [], "side": {},
 		"weapons": ["machete", "pistol"], "weapon": 1, "mags": {}, "reserve": {"9mm": 60, "7.62": 0, "12g": 0, ".308": 0, "4.6": 0},
 		"pos": [], "time": 9.0, "ending": ""}
 

@@ -6,6 +6,7 @@ var player: Player
 var director: Director
 var quests: Quests
 var fx: Effects
+var drops: Drops
 var hud: HUD
 var menus: Menus
 var in_game := false
@@ -80,6 +81,9 @@ func _build_session() -> void:
 	var sp: Array = pos if pos.size() == 3 else Game.level.spawn
 	player.position = Vector3(pos[0], pos[1] + 0.3, pos[2]) if pos.size() == 3 else world.ground(sp[0], sp[1]) + Vector3(0, 0.5, 0)
 	world.add_child(player)
+	drops = Drops.new()
+	world.add_child(drops)
+	drops.load_state()
 	quests = Quests.new()
 	quests.main = self
 	add_child(quests)
@@ -111,6 +115,7 @@ func start_game(fresh: bool) -> void:
 	await get_tree().physics_frame
 	director.populate()
 	quests.start()
+	quests.ensure_targets()
 	in_game = true
 	player.cam.current = true
 	loading.hide()
@@ -139,6 +144,8 @@ func autosave() -> void:
 
 func refresh_mouse() -> void:
 	var want := Input.MOUSE_MODE_CAPTURED if playing() else Input.MOUSE_MODE_VISIBLE
+	if playing() and player:
+		player.lock_t = 0.25
 	Input.mouse_mode = want
 
 func apply_settings() -> void:
@@ -147,6 +154,9 @@ func apply_settings() -> void:
 	vp.scaling_3d_scale = clampf(float(s.scale) * dyn_scale, 0.4, 1.0)
 	vp.msaa_3d = Viewport.MSAA_2X if int(s.quality) == 2 else Viewport.MSAA_DISABLED
 	Engine.max_fps = 60
+	if InputMap.has_action("forward"):
+		for a in ["forward", "back", "left", "right"]:
+			InputMap.action_set_deadzone(a, float(s.dz_left))
 	var far := float(s.distance) * dyn_dist
 	if player:
 		player.cam.far = far * 1.7
@@ -173,7 +183,39 @@ func player_died() -> void:
 
 # ---------- взаимодействие ----------
 
+func take_drop(item: Dictionary) -> void:
+	var w: String = item.weapon
+	var ammo: String = WeaponSystem.DATA[w].ammo
+	Game.state.reserve[ammo] = int(Game.state.reserve.get(ammo, 0)) + int(item.ammo)
+	var fresh: bool = not Game.state.weapons.has(w)
+	drops.remove(item)
+	if fresh:
+		acquire(w)
+		player.weapons.equip(w)
+		Game.state.weapon = WeaponSystem.ORDER.find(w)
+	Sfx.play("pickup")
+
+## Добавляет оружие; другое из той же группы остаётся лежать на земле.
+func acquire(w: String) -> void:
+	if Game.state.weapons.has(w):
+		return
+	var swapped := false
+	for old in Game.state.weapons.duplicate():
+		if WeaponSystem.GROUPS.get(old, "?") == WeaponSystem.GROUPS.get(w, "-"):
+			Game.state.weapons.erase(old)
+			var at := player.global_position - player.global_basis.z * 0.2 + Basis(Vector3.UP, player.yaw) * Vector3(0.7, 0, -0.9)
+			at.y = maxf(world.height(at.x, at.z), player.global_position.y)
+			drops.add(old, at, 0)
+			swapped = swapped or player.weapons.id == old
+	Game.state.weapons.append(w)
+	Game.say("Получено: " + WeaponSystem.DATA[w].name)
+	if swapped:
+		player.weapons.equip(w)
+		Game.state.weapon = WeaponSystem.ORDER.find(w)
+
 func enter_vehicle(v: Vehicle) -> void:
+	# водителя высаживают
+	v._eject(v.faction == "army")
 	player.vehicle = v
 	v.driven = true
 	v.route = []
@@ -210,18 +252,36 @@ func _find_interaction() -> void:
 		prompt = "Включить пульт"
 		prompt_action = quests.use_console
 		return
+	var item := drops.nearest(p, 2.4)
+	if not item.is_empty():
+		var d: Dictionary = WeaponSystem.DATA[item.weapon]
+		var old := ""
+		for w in Game.state.weapons:
+			if w != item.weapon and WeaponSystem.GROUPS.get(w, "?") == WeaponSystem.GROUPS[item.weapon]:
+				old = WeaponSystem.DATA[w].name
+		if Game.state.weapons.has(item.weapon):
+			prompt = "Забрать патроны %s (+%d)" % [d.ammo, item.ammo]
+		elif old != "":
+			prompt = "Сменить %s на %s" % [old, d.name]
+		else:
+			prompt = "Подобрать: " + d.name
+		prompt_action = take_drop.bind(item)
 	var best := 3.2
 	for n in director.active.values():
 		var d: float = p.distance_to(n.global_position)
-		if d < best and n.faction in ["civ", "reb"] and n.state in ["idle", "patrol"]:
+		if d < best and n.faction in ["civ", "reb"] and (n.state in ["idle", "patrol"] or n.rec.get("essential", false)) and n.state != "dead":
+			if item.is_empty() or n.rec.get("essential", false):
+				pass
+			else:
+				continue
 			best = d
-			var who: String = {"tamara": "Тамарой", "savely": "Савелием", "vera": "Верой", "trader": "торговцем", "ally": "партизаном"}.get(n.rec.kind, "жителем")
+			var who: String = {"tamara": "Тамарой", "savely": "Савелием", "vera": "Верой", "trader": "торговцем", "ally": "партизаном", "egor": "Егором", "nina": "Ниной", "mila": "Милой", "lev": "Львом"}.get(n.rec.kind, "жителем")
 			prompt = "Говорить с " + who
 			prompt_action = quests.talk.bind(n)
 	if prompt != "":
 		return
 	for v in director.vehicles:
-		if is_instance_valid(v) and not v.wreck and p.distance_to(v.global_position) < 4.2 and absf(v.speed) < 8.0:
+		if is_instance_valid(v) and not v.wreck and not v.quest and p.distance_to(v.global_position) < 4.2 and absf(v.speed) < 8.0:
 			prompt = "Сесть за руль"
 			prompt_action = enter_vehicle.bind(v)
 			return
@@ -238,6 +298,7 @@ func _pickups() -> void:
 					var a: String = WeaponSystem.DATA[w].ammo
 					if a != "":
 						Game.state.reserve[a] = int(Game.state.reserve[a]) + int(WeaponSystem.DATA[w].mag)
+				Game.state.grenades = mini(5, int(Game.state.grenades) + (0 if item.id == "drop" else 1))
 				Game.say("Подобраны патроны")
 			"med":
 				Game.state.medkits = int(Game.state.medkits) + 1
@@ -258,7 +319,7 @@ func _input(e: InputEvent) -> void:
 		seen.keyboard = true
 	elif e is InputEventMouse:
 		seen.mouse = true
-	if hud == null or menus == null or overlay.visible:
+	if hud == null or menus == null or overlay.visible or menus.capturing != "":
 		return
 	if e.is_action_pressed("menu") or (e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_B and menus.kind != "" and menus.kind != "main" and menus.kind != "dialog"):
 		if menus.kind != "":
@@ -287,7 +348,8 @@ func _input(e: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		# правая кнопка мыши на некоторых телефонах приходит как «назад»
-		if not playing() and menus:
+		# на геймпаде «назад» уже обработано самой кнопкой
+		if not playing() and menus and not Game.pad_active:
 			menus.back()
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		if player:

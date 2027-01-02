@@ -113,7 +113,7 @@ func _part(parent: Node3D, outfit: String, part: String, pos: Vector3) -> Node3D
 	parent.add_child(pivot)
 	return pivot
 
-func build(outfit: String, armed: bool) -> void:
+func build(outfit: String, armed: bool, weapon := "rifle") -> void:
 	hips = _part(self, outfit, "hips", Vector3(0, 0.95, 0))
 	torso = _part(hips, outfit, "torso", Vector3(0, 0.05, 0))
 	head = _part(torso, outfit, "head", Vector3(0, 0.58, 0))
@@ -125,7 +125,7 @@ func build(outfit: String, armed: bool) -> void:
 		legs.append(l)
 		knees.append(_part(l, outfit, "shin", Vector3(0, -0.43, 0)))
 	if armed:
-		gun = WeaponModels.world_model("rifle")
+		gun = WeaponModels.world_model(weapon)
 		torso.add_child(gun)
 		gun.position = Vector3(0.12, 0.2, -0.25)
 		gun.rotation = Vector3(-0.3, 0.5, 0)
@@ -163,6 +163,29 @@ func animate(delta: float, speed: float, aiming: bool, crouch: bool, talking := 
 	if gun:
 		gun.position = Vector3(0.12, 0.2, -0.25).lerp(Vector3(0.14, 0.44, -0.42 + recoil * 0.3), aim_blend)
 		gun.rotation = Vector3(-0.3, 0.5, 0).lerp(Vector3(recoil, 0.0, 0), aim_blend)
+
+## Работа по хозяйству: наклоны и движения руками.
+func work(delta: float) -> void:
+	phase += delta * 3.0
+	var s := sin(phase)
+	hips.position.y = 0.88
+	torso.rotation.x = -0.55 - s * 0.12
+	legs[0].rotation.x = 0.25
+	legs[1].rotation.x = -0.15
+	knees[0].rotation.x = -0.35
+	knees[1].rotation.x = -0.1
+	for i in 2:
+		arms[i].rotation = Vector3(0.9 + s * 0.45, 0, 0)
+		elbows[i].rotation.x = 0.5 - s * 0.3
+
+## Поза за рулём.
+func sit() -> void:
+	hips.position.y = 0.55
+	for i in 2:
+		legs[i].rotation.x = 1.45
+		knees[i].rotation.x = -1.35
+		arms[i].rotation = Vector3(0.95, 0, (-1.0 if i == 0 else 1.0) * -0.12)
+		elbows[i].rotation.x = 0.55
 
 func die(delta: float) -> void:
 	death_t = minf(1.0, death_t + delta * 1.8)

@@ -24,6 +24,15 @@ var stuck_t := 0.0
 var side := 1.0
 var dead_t := 0.0
 var speed_now := 0.0
+var home := Vector3.ZERO
+var hold_t := 0.0
+var hold_at := Vector3.ZERO
+var stuck_n := 0
+var marker: Label3D
+
+## Урон, очередь, пауза, дальность и звук для оружия противника.
+const GUNS := {"pistol": [6.0, 1, 0.9, "shot_pistol"], "smg": [4.5, 4, 0.9, "shot_smg"], "rifle": [7.0, 3, 1.2, "shot_rifle"],
+	"shotgun": [16.0, 1, 1.4, "shot_shotgun"], "dmr": [14.0, 1, 1.5, "shot_dmr"], "sniper": [30.0, 1, 3.0, "shot_sniper"]}
 
 func setup(m: Node, record: Dictionary) -> void:
 	main = m
@@ -45,10 +54,21 @@ func setup(m: Node, record: Dictionary) -> void:
 	else:
 		var h := Humanoid.new()
 		add_child(h)
-		h.build(rec.outfit, faction in ["army", "reb"] or rec.kind == "lesch")
+		h.build(rec.outfit, faction in ["army", "reb"] or rec.kind == "lesch", rec.get("weapon", "rifle"))
 		model = h
-	position = rec.pos
+	if rec.get("essential", false):
+		marker = Label3D.new()
+		marker.text = "!"
+		marker.font_size = 96
+		marker.pixel_size = 0.005
+		marker.modulate = Color(1.0, 0.75, 0.15)
+		marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marker.position.y = 2.25
+		marker.visible = false
+		add_child(marker)
+	position = rec.pos_now if rec.has("route") else rec.pos
 	rotation.y = randf() * TAU
+	home = rec.pos
 	goal = rec.pos
 
 func _build_animal(deer: bool) -> void:
@@ -146,8 +166,11 @@ func _perceive(dt: float) -> void:
 		lost_t += dt
 
 ## Услышал выстрел или крик.
-func hear(pos: Vector3) -> void:
+func hear(pos: Vector3, loud := true) -> void:
 	if state == "dead" or state == "combat" or state == "cover":
+		return
+	# персонажи заданий никогда не убегают; шаги пугают только зверей
+	if rec.get("essential", false) or (faction == "civ" and not loud):
 		return
 	if faction in ["civ", "deer"]:
 		state = "flee"
@@ -209,6 +232,12 @@ func _take_cover() -> void:
 		state = "cover"
 		state_t = randf_range(4.0, 7.0)
 
+## Остановиться и повернуться (разговор, проверка документов).
+func hold(seconds: float, at: Vector3) -> void:
+	if state in ["idle", "patrol"]:
+		hold_t = seconds
+		hold_at = at
+
 func _move(to: Vector3, speed: float, delta: float) -> bool:
 	var d := to - global_position
 	d.y = 0
@@ -231,9 +260,17 @@ func _move(to: Vector3, speed: float, delta: float) -> bool:
 		if stuck_t > 1.2:
 			side = -side
 			stuck_t = 0.0
-			goal = global_position + Vector3(randf_range(-6, 6), 0, randf_range(-6, 6))
+			stuck_n += 1
+			goal = home
+			# застрял всерьёз: перескочить к следующей точке, пока игрок не видит
+			if stuck_n >= 3 and global_position.distance_to(main.player.global_position) > 30.0:
+				var route: Array = rec.get("route", [])
+				global_position = (route[int(rec.get("wp", 0)) % route.size()] if route.size() > 1 else home) + Vector3(0, 0.2, 0)
+				reset_physics_interpolation()
+				stuck_n = 0
 	else:
 		stuck_t = 0.0
+		stuck_n = 0
 	return false
 
 func _face(pos: Vector3, delta: float) -> void:
@@ -250,7 +287,8 @@ func _shoot() -> void:
 		aim = target.eye() - Vector3(0, 0.35, 0)
 	if not _sight(aim):
 		return
-	Sfx.at("shot_rifle", main, muzzle, -2.0)
+	var gun: Array = GUNS[rec.get("weapon", "rifle")]
+	Sfx.at(gun[3], main, muzzle, -2.0)
 	var chance := clampf(0.62 - d * 0.008, 0.07, 0.55)
 	if target is Player:
 		chance *= 1.0 - clampf(Vector2(target.velocity.x, target.velocity.z).length() * 0.07, 0.0, 0.45)
@@ -258,7 +296,9 @@ func _shoot() -> void:
 			chance *= 0.5
 	(model as Humanoid).recoil = 0.18
 	if randf() < chance:
-		var dmg := 7.0 if rec.kind != "heavy" else 11.0
+		var dmg: float = gun[0] * (1.4 if rec.kind == "heavy" else 1.0)
+		if rec.get("weapon", "") == "shotgun":
+			dmg *= clampf(1.4 - d / 25.0, 0.15, 1.0)
 		if target is Player:
 			target.hurt(dmg)
 			main.hud.damage_from(global_position)
@@ -281,6 +321,8 @@ func _physics_process(delta: float) -> void:
 	think_t -= delta
 	if think_t <= 0.0:
 		think_t = 0.25 + randf() * 0.08
+		if marker:
+			marker.visible = main.quests.wants_talk(rec.kind)
 		if faction in ["army", "reb", "wolf"]:
 			_perceive(0.29)
 		elif faction == "deer" and global_position.distance_to(main.player.global_position) < (7.0 if main.player.crouching else 22.0):
@@ -298,21 +340,43 @@ func _physics_process(delta: float) -> void:
 	var aiming := false
 	var crouch := false
 	var talking := false
+	var working := false
 	state_t -= delta
 	match state:
 		"idle", "patrol":
 			var route: Array = rec.get("route", [])
-			if route.size() > 1:
-				if _move(route[wp % route.size()], 1.35, delta):
-					wp += 1
+			var pd := global_position.distance_to(main.player.global_position)
+			var polite: bool = faction == "civ" and not main.player.dead and pd < (5.0 if rec.get("essential", false) else 2.8)
+			hold_t -= delta
+			if polite:
+				_face(main.player.global_position, delta)
+				talking = rec.get("essential", false)
+			elif hold_t > 0.0:
+				_face(hold_at, delta)
+				talking = true
+			elif route.size() > 1:
+				var i := int(rec.get("wp", 0)) % route.size()
+				if _move(route[i] + (rec.get("slot", Vector3.ZERO) as Vector3), rec.get("speed", 1.35), delta):
+					rec.wp = i + 1
+			elif rec.get("job", "") == "work":
+				if global_position.distance_to(home) > 1.5:
+					_move(home, 1.2, delta)
+				else:
+					working = true
+			elif rec.get("job", "") == "chat":
+				if _move(home, 1.2, delta):
+					_face(rec.mate, delta)
+					talking = true
 			elif rec.get("static", false):
-				talking = rec.kind != "civ" and global_position.distance_to(main.player.global_position) < 4.0
-				if global_position.distance_to(main.player.global_position) < 6.0:
-					_face(main.player.global_position, delta)
+				# персонаж занят своими делами рядом с домом и возвращается после разговора
+				if state_t <= 0.0:
+					state_t = randf_range(5.0, 12.0)
+					goal = home + Vector3(randf_range(-1.6, 1.6), 0, randf_range(-1.6, 1.6))
+				_move(goal, 0.8, delta)
 			else:
 				if state_t <= 0.0:
 					state_t = randf_range(3.0, 10.0)
-					goal = rec.pos + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
+					goal = home + Vector3(randf_range(-9, 9), 0, randf_range(-9, 9))
 				_move(goal, 1.1 if faction != "wolf" else 2.0, delta)
 		"search":
 			if _move(last_seen, 2.4, delta):
@@ -356,10 +420,11 @@ func _physics_process(delta: float) -> void:
 				if fire_t <= 0.0 and lost_t < 0.5:
 					_shoot()
 					burst += 1
+					var gun: Array = GUNS[rec.get("weapon", "rifle")]
 					fire_t = 0.14
-					if burst >= 3:
+					if burst >= gun[1]:
 						burst = 0
-						fire_t = randf_range(0.8, 1.7)
+						fire_t = gun[2] * randf_range(0.7, 1.4)
 		"cover":
 			if _move(cover, 4.0, delta):
 				crouch = fmod(state_t, 2.6) > 1.1
@@ -376,15 +441,24 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		velocity.y -= 12.0 * delta
-	move_and_slide()
+	var far := global_position.distance_squared_to(main.player.global_position) > 4900.0
 	var g: float = main.world.height(global_position.x, global_position.z)
-	if global_position.y < g - 0.8:
-		global_position.y = g
+	if far and state in ["idle", "patrol"]:
+		# далёкие NPC не считают столкновения
+		global_position += Vector3(velocity.x, 0, velocity.z) * delta
+		global_position.y = maxf(g, 1.23) if rec.has("route") else g
+	else:
+		move_and_slide()
+		if global_position.y < g - 0.8:
+			global_position.y = g
 	rec.pos_now = global_position
 	var near := global_position.distance_squared_to(main.player.global_position) < 8100.0
 	if model is Humanoid:
 		if near or Engine.get_physics_frames() % 3 == 0:
-			model.animate(delta if near else delta * 3.0, speed_now, aiming, crouch, talking)
+			if working and speed_now == 0.0:
+				model.work(delta if near else delta * 3.0)
+			else:
+				model.animate(delta if near else delta * 3.0, speed_now, aiming, crouch, talking)
 	else:
 		var ph := Time.get_ticks_msec() * 0.004 * speed_now
 		for i in legs4.size():
