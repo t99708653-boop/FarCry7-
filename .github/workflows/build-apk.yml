@@ -1,0 +1,83 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT: "4.4.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot and export templates
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          curl -sSL -o godot.zip $base/Godot_v$GODOT-stable_linux.x86_64.zip
+          curl -sSL -o templates.tpz $base/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q godot.zip && sudo mv Godot_v$GODOT-stable_linux.x86_64 /usr/local/bin/godot
+          dir=$HOME/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p $dir
+          unzip -q -j templates.tpz templates/android_release.apk templates/android_debug.apk templates/version.txt -d $dir
+          rm templates.tpz godot.zip
+
+      - name: Configure Android SDK
+        run: |
+          mkdir -p $HOME/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > $HOME/.config/godot/editor_settings-4.4.tres
+
+      - name: Import and run gameplay tests
+        run: |
+          godot --headless --path . --import
+          timeout 600 godot --headless --path . -s res://Scripts/tests/autotest.gd | tee test.log
+          grep -q "ИТОГ: ошибок 0" test.log
+          ! grep -q "SCRIPT ERROR" test.log
+
+      - name: Export APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p build
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > /tmp/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/release.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER=ashridge
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$KEYSTORE_PASS"
+          else
+            echo "::warning::No signing secret, using a throwaway key"
+            keytool -genkeypair -keystore /tmp/tmp.keystore -alias ashridge -storepass android -keypass android -keyalg RSA -validity 10000 -dname CN=AshRidge
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=/tmp/tmp.keystore
+            export GODOT_ANDROID_KEYSTORE_RELEASE_USER=ashridge
+            export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+          fi
+          godot --headless --path . --export-release Android build/AshRidge.apk
+          test -s build/AshRidge.apk
+          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner verify --verbose build/AshRidge.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AshRidge-apk
+          path: build/AshRidge.apk
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v0.1.${{ github.run_number }}
+          [[ "$GITHUB_REF" == refs/tags/v* ]] && tag=$GITHUB_REF_NAME
+          gh release create "$tag" build/AshRidge.apk --title "Пепельный кряж $tag" --notes "APK для Android (arm64 и armv7). Управление: клавиатура и мышь или геймпад PS4/PS5/Xbox."

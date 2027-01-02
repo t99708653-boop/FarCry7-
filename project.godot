@@ -1,0 +1,38 @@
+config_version=5
+
+[application]
+config/name="Пепельный кряж"
+config/description="Оригинальный шутер с открытым миром для Android (клавиатура и мышь)"
+run/main_scene="res://Scenes/Main.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://UI/icon.png"
+config/quit_on_go_back=false
+
+[audio]
+general/text_to_speech=true
+
+[autoload]
+Game="*res://Scripts/autoload/Game.gd"
+Sfx="*res://Scripts/autoload/Sfx.gd"
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/handheld/orientation=4
+
+[input_devices]
+pointing/emulate_mouse_from_touch=false
+pointing/emulate_touch_from_mouse=false
+
+[physics]
+common/physics_ticks_per_second=30
+common/physics_interpolation=true
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size.mobile=1024
