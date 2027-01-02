@@ -340,6 +340,20 @@ func encounter() -> bool:
 		for j in 3:
 			add("soldier", "army", "soldier", path[0] + Vector3(j * 1.4, 0.3, 0), {"temp": true, "route": path, "wp": 1, "slot": Vector3((j - 1) * 1.3, 0, 0), "speed": 1.6})
 		return true
+	# дорог поблизости нет: группа идёт напрямик по бездорожью
+	for attempt in 8:
+		var a := atan2(back.y, back.x) + randf_range(-1.6, 1.6)
+		var at := here + Vector2.from_angle(a) * randf_range(75.0, 110.0)
+		if absf(at.x) > 500 or absf(at.y) > 500 or main.world.height(at.x, at.y) < 1.5:
+			continue
+		var path: Array = []
+		for q in [at, at.lerp(here, 0.5), here, at.lerp(here, 0.5)]:
+			var v: Vector3 = main.world.ground(q.x, q.y)
+			v.y = maxf(v.y, 1.25)
+			path.append(v)
+		for j in 3:
+			add("soldier", "army", "soldier", path[0] + Vector3(j * 1.4, 0.3, 0), {"temp": true, "route": path, "wp": 1, "slot": Vector3((j - 1) * 1.3, 0, 0), "speed": 1.6})
+		return true
 	return false
 
 ## Патруль останавливает встречного жителя для проверки.
