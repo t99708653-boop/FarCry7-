@@ -133,5 +133,5 @@ static func world_model(id: String) -> MeshInstance3D:
 		_world[id] = st.mesh(metal())
 	var mi := MeshInstance3D.new()
 	mi.mesh = _world[id]
-	mi.visibility_range_end = 90.0
+	mi.visibility_range_end = 45.0
 	return mi

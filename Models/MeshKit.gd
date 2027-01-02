@@ -66,7 +66,7 @@ func tube(a: Vector3, b: Vector3, r1: float, r2: float, col: Color, seg := 8, ca
 			tri(b, b + d0 * r2, b + d1 * r2, col, axis, axis, axis)
 	return self
 
-func ball(pos: Vector3, r: Vector3, col: Color, seg := 8, rings := 6, rough := 0.0) -> MeshKit:
+func ball(pos: Vector3, r: Vector3, col: Color, seg := 6, rings := 5, rough := 0.0) -> MeshKit:
 	var pt := func(i: int, j: int) -> Vector3:
 		var th := PI * j / rings
 		var ph := TAU * (i % seg) / seg

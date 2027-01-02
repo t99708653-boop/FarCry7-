@@ -180,5 +180,26 @@ func _draw() -> void:
 	if sub_t > 0.0:
 		draw_multiline_string_outline(font, Vector2(mid.x - 420, h - 130), sub, HORIZONTAL_ALIGNMENT_CENTER, 840, 20, 3, 6, Color(0, 0, 0, 0.8))
 		draw_multiline_string(font, Vector2(mid.x - 420, h - 130), sub, HORIZONTAL_ALIGNMENT_CENTER, 840, 20, 3, Color(1, 0.95, 0.8))
+	if Game.pad_active and Game.settings.hints:
+		_pad_hints(w, h)
 	if Game.settings.fps:
-		text(Vector2(w - 30, 210), "%d FPS · NPC %d" % [Engine.get_frames_per_second(), main.director.active.size()], 16, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+		text(Vector2(mid.x + 340, 34), "%d FPS · NPC %d" % [Engine.get_frames_per_second(), main.director.active.size()], 16)
+
+## Список кнопок геймпада под мини-картой; в машине — свой.
+func hint_rows() -> Array:
+	var k := func(a: String) -> String: return Game.key_name(a, "pad")
+	if main.player.vehicle:
+		return [["%s / %s" % [k.call("fire"), k.call("aim")], "газ / назад"], ["Левый стик", "руль"],
+			[k.call("jump"), "тормоз"], [k.call("use"), "выйти"], [k.call("menu"), "пауза"]]
+	return [[k.call("fire"), "огонь"], [k.call("aim"), "прицел"], [k.call("use"), "действие"],
+		[k.call("reload"), "перезарядка"], [k.call("next_weapon"), "сменить оружие"], [k.call("jump"), "прыжок"],
+		[k.call("crouch"), "присесть"], [k.call("sprint"), "бег"], [k.call("grenade"), "граната"],
+		[k.call("holster"), "убрать оружие"], [k.call("heal"), "аптечка"], [k.call("map"), "карта"], [k.call("menu"), "пауза"]]
+
+func _pad_hints(w: float, _h: float) -> void:
+	var rows := hint_rows()
+	draw_rect(Rect2(w - 250, 196, 230, rows.size() * 21 + 10), Color(0, 0, 0, 0.35))
+	for i in rows.size():
+		var y := 215.0 + i * 21
+		draw_string(font, Vector2(w - 242, y), rows[i][0], HORIZONTAL_ALIGNMENT_LEFT, 74, 15, Color(1.0, 0.72, 0.3))
+		draw_string(font, Vector2(w - 164, y), rows[i][1], HORIZONTAL_ALIGNMENT_LEFT, 142, 15, Color.WHITE)

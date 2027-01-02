@@ -111,6 +111,7 @@ func start_game(fresh: bool) -> void:
 	else:
 		Game.load_game()
 	_build_session()
+	_prewarm()
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	director.populate()
@@ -124,6 +125,19 @@ func start_game(fresh: bool) -> void:
 		hud.subtitle(Quests.INTRO)
 		Sfx.speak(Quests.INTRO)
 		autosave()
+
+## Строит модели и эффекты заранее, за экраном загрузки, чтобы не было рывков в игре.
+func _prewarm() -> void:
+	for outfit in Humanoid.OUTFITS:
+		for part in ["hips", "torso", "head", "arm", "fore", "leg", "shin"]:
+			Humanoid._mesh(outfit, part)
+	for w in WeaponSystem.ORDER:
+		WeaponModels.world_model(w).free()
+	var at := player.position + Vector3(0, 1.5, -3)
+	fx.puff(at, Color(0.5, 0.05, 0.03))
+	fx.puff(at, Color(0.55, 0.47, 0.36))
+	fx.tracer(at, at + Vector3(0, 0, -20))
+	fx.casing(at, Vector3.RIGHT)
 
 func to_menu() -> void:
 	autosave()
@@ -356,7 +370,14 @@ func _notification(what: int) -> void:
 			autosave()
 
 func _check_devices() -> void:
+	# с геймпадом опрашивать Android не нужно: этот опрос вызывал подтормаживания
+	if Game.pad_id >= 0:
+		if overlay.visible:
+			overlay.visible = false
+			refresh_mouse()
+		return
 	var d := Devices.scan()
+	var raw := d.duplicate()
 	if d.is_empty():
 		return
 	for k in seen:
@@ -364,7 +385,7 @@ func _check_devices() -> void:
 		if last_scan.get(k, false) and not d[k]:
 			seen[k] = false
 		d[k] = d[k] or seen[k]
-	last_scan = Devices.scan()
+	last_scan = raw
 	var ok: bool = d.pad or (d.keyboard and d.mouse)
 	if ok == overlay.visible:
 		overlay.visible = not ok
@@ -395,7 +416,7 @@ func _music(delta: float) -> void:
 ## Динамически снижает разрешение и дальность, если кадров мало.
 func _performance(delta: float) -> void:
 	perf_t += delta
-	if perf_t < 3.0 or not Game.settings.dynamic:
+	if perf_t < 6.0 or not Game.settings.dynamic:
 		return
 	perf_t = 0.0
 	var fps := Engine.get_frames_per_second()
@@ -403,7 +424,7 @@ func _performance(delta: float) -> void:
 		dyn_scale = maxf(0.65, dyn_scale - 0.08)
 		dyn_dist = maxf(0.6, dyn_dist - 0.1)
 		apply_settings()
-	elif fps > 52 and (dyn_scale < 1.0 or dyn_dist < 1.0):
+	elif fps > 57 and (dyn_scale < 1.0 or dyn_dist < 1.0):
 		dyn_scale = minf(1.0, dyn_scale + 0.05)
 		dyn_dist = minf(1.0, dyn_dist + 0.08)
 		apply_settings()
@@ -413,7 +434,7 @@ func _process(delta: float) -> void:
 		return
 	dev_t -= delta
 	if dev_t <= 0.0:
-		dev_t = 1.0
+		dev_t = 3.0
 		_check_devices()
 	_music(delta)
 	var paused := in_game and (Game.paused_ui or overlay.visible)

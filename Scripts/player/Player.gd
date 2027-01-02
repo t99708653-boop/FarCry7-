@@ -57,9 +57,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if dead or not main.playing() or lock_t > 0.0 or e.is_echo():
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		look(e.screen_relative)
+		# тачпад геймпада приходит как мышь — при игре с геймпада не крутим им камеру
+		if not Game.pad_active:
+			look(e.screen_relative)
 		return
-	if e is InputEventMouseButton and e.pressed and vehicle == null:
+	if e is InputEventMouseButton and e.pressed and vehicle == null and not Game.pad_active:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
 			cycle(-1)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
@@ -116,11 +118,7 @@ func look(rel: Vector2) -> void:
 
 ## Правый стик: мёртвая зона и квадратичная кривая; на враге камера чуть замедляется.
 func _pad_look(delta: float) -> void:
-	var best := Vector2.ZERO
-	for d in Input.get_connected_joypads():
-		var v := Vector2(Input.get_joy_axis(d, JOY_AXIS_RIGHT_X), Input.get_joy_axis(d, JOY_AXIS_RIGHT_Y))
-		if v.length() > best.length():
-			best = v
+	var best := Vector2(Game.pad_axis(JOY_AXIS_RIGHT_X), Game.pad_axis(JOY_AXIS_RIGHT_Y))
 	var len := best.length()
 	var dz: float = Game.settings.dz_right
 	if len < dz:

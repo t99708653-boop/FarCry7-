@@ -441,7 +441,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y = 0.0
 	else:
 		velocity.y -= 12.0 * delta
-	var far := global_position.distance_squared_to(main.player.global_position) > 4900.0
+	var far := global_position.distance_squared_to(main.player.global_position) > 2025.0
 	var g: float = main.world.height(global_position.x, global_position.z)
 	if far and state in ["idle", "patrol"]:
 		# далёкие NPC не считают столкновения
@@ -452,13 +452,14 @@ func _physics_process(delta: float) -> void:
 		if global_position.y < g - 0.8:
 			global_position.y = g
 	rec.pos_now = global_position
-	var near := global_position.distance_squared_to(main.player.global_position) < 8100.0
+	var near := global_position.distance_squared_to(main.player.global_position) < 1600.0
 	if model is Humanoid:
-		if near or Engine.get_physics_frames() % 3 == 0:
+		# вдали анимация обновляется редко, совсем далеко — не обновляется
+		if near or (Engine.get_physics_frames() % 4 == 0 and global_position.distance_squared_to(main.player.global_position) < 8100.0):
 			if working and speed_now == 0.0:
-				model.work(delta if near else delta * 3.0)
+				model.work(delta if near else delta * 4.0)
 			else:
-				model.animate(delta if near else delta * 3.0, speed_now, aiming, crouch, talking)
+				model.animate(delta if near else delta * 4.0, speed_now, aiming, crouch, talking)
 	else:
 		var ph := Time.get_ticks_msec() * 0.004 * speed_now
 		for i in legs4.size():

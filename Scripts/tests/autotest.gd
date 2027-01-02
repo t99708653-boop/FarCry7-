@@ -254,6 +254,49 @@ func _run() -> void:
 	main.menus.close()
 	check(game.key_name("jump", "pad") == "✕" and game.key_name("use", "pad") == "L1", "значки PlayStation")
 
+	print("--- ложные нажатия и подсказки")
+	check(not game.is_real_pad_name("Wireless Controller Motion Sensors") and not game.is_real_pad_name("Wireless Controller Touchpad") and game.is_real_pad_name("Wireless Controller"), "датчики и тачпад не считаются геймпадом")
+	await tap_pad(JOY_BUTTON_DPAD_UP)
+	await tap_pad(JOY_BUTTON_DPAD_UP)
+	game.pad_id = 0
+	game.apply_binds()
+	await tap_pad(JOY_BUTTON_Y)
+	if p.weapons.id == "machete":
+		await seconds(0.8)
+		await tap_pad(JOY_BUTTON_Y)
+	await seconds(0.9)
+	var mag: int = p.weapons.in_mag()
+	var ghost := InputEventJoypadMotion.new()
+	ghost.device = 5
+	ghost.axis = JOY_AXIS_TRIGGER_RIGHT
+	ghost.axis_value = 1.0
+	Input.parse_input_event(ghost)
+	await seconds(0.4)
+	check(p.weapons.in_mag() == mag, "оси чужого устройства не стреляют")
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	Input.parse_input_event(click)
+	await seconds(0.4)
+	click.pressed = false
+	Input.parse_input_event(click)
+	check(p.weapons.in_mag() == mag and game.pad_active, "щелчок тачпада не стреляет при игре с геймпада")
+	game.pad_id = -1
+	game.apply_binds()
+	var yaw0: float = p.yaw
+	await tap_pad(JOY_BUTTON_RIGHT_STICK)
+	await wait(4)
+	check(p.weapons.anim_name != "inspect" and game.key_name("inspect", "pad") == "—" and p.yaw == yaw0, "R3 больше не запускает осмотр")
+	p.weapons.inspect()
+	axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	await seconds(0.4)
+	axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	check(p.weapons.anim_name != "inspect", "выстрел прерывает осмотр")
+	check(main.hud.hint_rows().size() >= 12 and game.pad_active, "подсказки геймпада на экране")
+	await shot("03b_hints")
+	await tap_key(KEY_SHIFT)
+	check(not game.pad_active, "клавиатура возвращает подсказки клавиш и мышь")
+
 	print("--- переназначение")
 	var j := InputEventKey.new()
 	j.physical_keycode = KEY_J

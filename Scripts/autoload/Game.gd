@@ -7,13 +7,17 @@ signal changed
 const SAVE := "user://save.json"
 const CFG := "user://settings.cfg"
 
-var settings := {"sens": 1.0, "invert": false, "quality": 1, "scale": 0.85, "distance": 260.0,
-	"dynamic": true, "pad_sens": 1.0, "dz_left": 0.2, "dz_right": 0.15, "binds": {}, "music": 0.6, "sfx": 0.9, "voice": true, "fps": false}
+var settings := {"sens": 1.0, "invert": false, "quality": 1, "scale": 0.75, "distance": 160.0,
+	"dynamic": true, "pad_sens": 1.0, "dz_left": 0.25, "dz_right": 0.2, "hints": true, "binds": {}, "music": 0.6, "sfx": 0.9, "voice": true, "fps": false}
 var state := {}
 var level := {}
 var paused_ui := false
 ## true, когда последним использовали геймпад (для подсказок на экране).
 var pad_active := false
+## Номер настоящего геймпада; -1 — ещё не определён.
+var pad_id := -1
+## Android показывает датчики движения и тачпад DualShock как отдельные «геймпады».
+const FAKE_PADS := ["motion", "sensor", "touchpad", "accelerometer", "gyro", "mouse", "keyboard"]
 
 ## Клавиши по умолчанию.
 const ACTIONS := {
@@ -26,7 +30,7 @@ const ACTIONS := {
 const PAD_BUTTONS := {
 	"jump": JOY_BUTTON_A, "crouch": JOY_BUTTON_B, "reload": JOY_BUTTON_X, "next_weapon": JOY_BUTTON_Y,
 	"use": JOY_BUTTON_LEFT_SHOULDER, "grenade": JOY_BUTTON_RIGHT_SHOULDER,
-	"sprint": JOY_BUTTON_LEFT_STICK, "inspect": JOY_BUTTON_RIGHT_STICK,
+	"sprint": JOY_BUTTON_LEFT_STICK,
 	"flash": JOY_BUTTON_DPAD_UP, "heal": JOY_BUTTON_DPAD_DOWN, "holster": JOY_BUTTON_DPAD_LEFT,
 	"inventory": JOY_BUTTON_DPAD_RIGHT, "map": JOY_BUTTON_TOUCHPAD, "menu": JOY_BUTTON_START}
 const PAD_AXES := {
@@ -48,20 +52,73 @@ func _ready() -> void:
 	var f := FileAccess.open("res://Levels/ashridge.json", FileAccess.READ)
 	level = JSON.parse_string(f.get_as_text())
 	load_settings()
+	pad_id = _first_pad()
 	apply_binds()
 	new_state()
+	Input.joy_connection_changed.connect(_on_joy_changed)
+
+func is_real_pad_name(pad_name: String) -> bool:
+	var n := pad_name.to_lower()
+	return not FAKE_PADS.any(func(w): return w in n)
+
+func _first_pad() -> int:
+	for d in Input.get_connected_joypads():
+		if is_real_pad_name(Input.get_joy_name(d)):
+			return d
+	return -1
+
+## Стики читаются только с настоящего геймпада.
+func pad_axis(axis: JoyAxis) -> float:
+	return Input.get_joy_axis(pad_id, axis) if pad_id >= 0 else 0.0
+
+func release_all() -> void:
+	for a in InputMap.get_actions():
+		Input.action_release(a)
+
+func _on_joy_changed(_device: int, _connected: bool) -> void:
+	# отключение посреди нажатия не должно оставлять кнопку «залипшей»
+	release_all()
+	pad_id = _first_pad()
+	if pad_id < 0:
+		pad_active = false
+	apply_binds()
+
+func _set_pad_active(v: bool) -> void:
+	if v == pad_active:
+		return
+	pad_active = v
+	# при игре с геймпада щелчки мыши (тачпад) не должны стрелять
+	Input.action_release("fire")
+	Input.action_release("aim")
+	apply_binds()
 
 func _input(e: InputEvent) -> void:
-	if e is InputEventJoypadButton or (e is InputEventJoypadMotion and absf(e.axis_value) > 0.5):
-		pad_active = true
-	elif e is InputEventKey or e is InputEventMouseButton:
-		pad_active = false
+	if e is InputEventJoypadButton and e.pressed:
+		# кнопки есть только у настоящего геймпада: он и становится основным
+		if e.device != pad_id and e.device in Input.get_connected_joypads():
+			pad_id = e.device
+			apply_binds()
+		_set_pad_active(true)
+	elif e is InputEventJoypadMotion and absf(e.axis_value) > 0.6 and (pad_id < 0 or e.device == pad_id):
+		_set_pad_active(true)
+	elif e is InputEventKey and e.pressed:
+		_set_pad_active(false)
+	elif e is InputEventMouseButton and e.pressed and pad_id < 0:
+		_set_pad_active(false)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		release_all()
 
 ## Строит карту ввода из раскладки по умолчанию и переназначений игрока.
 func apply_binds() -> void:
 	var binds: Dictionary = settings.binds
+	var device := pad_id if pad_id >= 0 else -1
 	for a in InputMap.get_actions():
 		if str(a).begins_with("ui_"):
+			for e in InputMap.action_get_events(a):
+				if e is InputEventJoypadButton or e is InputEventJoypadMotion:
+					e.device = device
 			continue
 		InputMap.action_erase_events(a)
 		var key: int = int(binds.get(a + ":key", ACTIONS.get(a, 0)))
@@ -69,7 +126,7 @@ func apply_binds() -> void:
 			var k := InputEventKey.new()
 			k.physical_keycode = key
 			InputMap.action_add_event(a, k)
-		if a in ["fire", "aim"] and not binds.has(a + ":key"):
+		if a in ["fire", "aim"] and not binds.has(a + ":key") and not pad_active:
 			var m := InputEventMouseButton.new()
 			m.button_index = MOUSE_BUTTON_LEFT if a == "fire" else MOUSE_BUTTON_RIGHT
 			InputMap.action_add_event(a, m)
@@ -78,6 +135,7 @@ func apply_binds() -> void:
 		if a == "map" and not binds.values().any(func(v): return v is Array and v.size() > 1 and v[0] == "b" and int(v[1]) == JOY_BUTTON_BACK):
 			var share := InputEventJoypadButton.new()
 			share.button_index = JOY_BUTTON_BACK
+			share.device = device
 			InputMap.action_add_event(a, share)
 		if pad.is_empty():
 			if PAD_BUTTONS.has(a): pad = ["b", PAD_BUTTONS[a]]
@@ -86,16 +144,16 @@ func apply_binds() -> void:
 			if pad[0] == "b":
 				var j := InputEventJoypadButton.new()
 				j.button_index = int(pad[1])
-				j.device = -1
+				j.device = device
 				InputMap.action_add_event(a, j)
 			else:
 				var ax := InputEventJoypadMotion.new()
 				ax.axis = int(pad[1])
 				ax.axis_value = float(pad[2])
-				ax.device = -1
+				ax.device = device
 				InputMap.action_add_event(a, ax)
 		var stick: bool = a in ["forward", "back", "left", "right"]
-		InputMap.action_set_deadzone(a, float(settings.dz_left) if stick else 0.35)
+		InputMap.action_set_deadzone(a, float(settings.dz_left) if stick else 0.5)
 
 ## Назначает клавишу или кнопку; прежний владелец той же кнопки получает старую.
 func rebind(action: String, e: InputEvent) -> void:

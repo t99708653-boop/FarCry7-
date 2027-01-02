@@ -270,10 +270,10 @@ func _build_bridges() -> void:
 func _campfire(p: Vector3) -> void:
 	var l := OmniLight3D.new()
 	l.light_color = Color(1.0, 0.6, 0.25)
-	l.omni_range = 13.0
+	l.omni_range = 10.0
 	l.position = p + Vector3(0, 1.4, 0)
 	l.distance_fade_enabled = true
-	l.distance_fade_begin = 60.0
+	l.distance_fade_begin = 35.0
 	l.distance_fade_length = 20.0
 	add_child(l)
 	lamps.append(l)
@@ -493,7 +493,7 @@ func _build_places() -> void:
 						p.y = height(p.x, p.z)
 						k.box(p + Vector3(0, 1.6, 0), Vector3(1.2, 3.6 + (i % 3), 0.7), Color(0.35, 0.38, 0.36), Vector3(0.06 * (i % 3 - 1), -a, 0.05), true)
 					k.box(c + Vector3(0, 0.4, 0), Vector3(2.4, 0.8, 1.4), Color(0.3, 0.32, 0.3), Vector3.ZERO, true)
-		add_child(k.body(null, 650.0))
+		add_child(k.body(null, 380.0))
 
 # ---------- дорожное полотно и инфраструктура ----------
 
@@ -542,7 +542,7 @@ func _build_road_surface() -> void:
 					t = t2
 				var mi := k.node(flat)
 				mi.position = origin
-				mi.visibility_range_end = 320.0
+				mi.visibility_range_end = 220.0
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(mi)
 				start += 60.0
@@ -736,10 +736,10 @@ func _build_vegetation() -> void:
 					if kind == "rock" and s > 1.0:
 						covers.append(at)
 			for kind in kinds:
-				_multi(kinds[kind][0], lists[kind], origin, 0.0, 100.0, true)
-				_multi(kinds[kind][1], lists[kind], origin, 100.0, 420.0, false)
-			_multi(rock, lists.rock, origin, 0.0, 240.0, true)
-			_multi(bush, lists.bush, origin, 0.0, 110.0, false)
+				_multi(kinds[kind][0], lists[kind], origin, 0.0, 70.0, true)
+				_multi(kinds[kind][1], lists[kind], origin, 70.0, 320.0, false)
+			_multi(rock, lists.rock, origin, 0.0, 150.0, true)
+			_multi(bush, lists.bush, origin, 0.0, 60.0, false)
 			add_child(body)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -751,7 +751,7 @@ func _build_vegetation() -> void:
 	add_child(grass)
 
 func update_grass(center: Vector3) -> void:
-	var amount: int = [0, 700, 1600][Game.settings.quality]
+	var amount: int = [0, 350, 900][Game.settings.quality]
 	if center.distance_to(grass_at) < 7.0 and grass.multimesh.instance_count == amount:
 		return
 	grass_at = center
@@ -831,7 +831,7 @@ func _build_sky() -> void:
 	dm.albedo_color = Color(0.75, 0.82, 0.9, 0.35)
 	drop.material = dm
 	rain.mesh = drop
-	rain.amount = 500
+	rain.amount = 220
 	rain.lifetime = 0.7
 	rain.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	rain.emission_box_extents = Vector3(16, 1, 16)
@@ -867,8 +867,8 @@ func update_sky(delta: float, cam: Vector3) -> void:
 	sun.rotation = Vector3(-maxf(0.18, absf(elev)) * 1.2, 0.6 + t / 24.0 * 1.8, 0)
 	sun.light_color = Color(1.0, 0.94, 0.84).lerp(Color(1.0, 0.58, 0.3), dusk).lerp(Color(0.45, 0.55, 0.85), night)
 	sun.light_energy = lerpf(0.9, 0.22, night) * (1.0 - gray * 0.55)
-	sun.shadow_enabled = Game.settings.quality > 0
-	sun.directional_shadow_max_distance = 40.0 if Game.settings.quality == 1 else 80.0
+	sun.shadow_enabled = Game.settings.quality > 1
+	sun.directional_shadow_max_distance = 60.0
 	env.ambient_light_color = Color(0.62, 0.68, 0.78).lerp(Color(0.2, 0.25, 0.42), night)
 	env.ambient_light_energy = lerpf(0.52, 0.5, night)
 	env.fog_light_color = hor

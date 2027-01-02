@@ -12,7 +12,7 @@ var next_id := 0
 var encounter_t := 70.0
 var meet_t := 0.0
 
-const LIMITS := [18, 26, 34]
+const LIMITS := [12, 18, 28]
 
 func add(kind: String, faction: String, outfit: String, pos: Vector3, extra := {}) -> Dictionary:
 	next_id += 1
@@ -425,7 +425,7 @@ func _process(delta: float) -> void:
 			active.erase(id)
 	var made := 0
 	for id in keep:
-		if not active.has(id) and made < 4 and (active.size() < limit + 4 or keep[id].get("essential", false)):
+		if not active.has(id) and made < 2 and (active.size() < limit + 4 or keep[id].get("essential", false)):
 			_spawn(keep[id])
 			made += 1
 	records = records.filter(func(r): return not (r.get("temp", false) and (not r.alive or pp.distance_to(r.pos_now) > 230.0) and not active.has(r.id)))

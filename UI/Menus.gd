@@ -272,6 +272,7 @@ func settings(back: String) -> void:
 	cycle.call("Мёртвая зона левого стика", "dz_left", dz, pct.call(dz))
 	cycle.call("Мёртвая зона правого стика", "dz_right", dz, pct.call(dz))
 	cycle.call("Инверсия вертикали", "invert", [false, true], yn)
+	cycle.call("Подсказки геймпада на экране", "hints", [false, true], yn)
 	var vol := [0.0, 0.3, 0.6, 0.9, 1.0]
 	cycle.call("Музыка", "music", vol, pct.call(vol))
 	cycle.call("Звуки", "sfx", vol, pct.call(vol))

@@ -243,6 +243,8 @@ func try_fire(just: bool) -> void:
 		return
 	if anim_name == "stow":
 		return
+	if anim_name == "inspect":
+		cancel_inspect()
 	if cooldown > 0.0 or anim_name == "draw" or anim_name == "reload":
 		return
 	if (anim_name == "shell" or anim_name == "pump") and in_mag() <= 0:
@@ -282,6 +284,11 @@ func reload() -> void:
 		_start("shell", data.reload / reload_speed)
 	else:
 		_start("reload", data.reload / reload_speed)
+
+func cancel_inspect() -> void:
+	if anim_name == "inspect":
+		anim_name = ""
+		anim = {}
 
 func inspect() -> void:
 	if not holstered and (anim_name == "" or anim_name == "fire"):
@@ -343,6 +350,8 @@ func update(delta: float, aiming: bool, move_speed: float, mouse: Vector2) -> vo
 		rh = _sample("rh", t)
 		if t >= 1.0:
 			_finish()
+	if aiming:
+		cancel_inspect()
 	var want := 1.0 if aiming and not busy() and id != "machete" and anim_name != "inspect" else 0.0
 	ads = move_toward(ads, want, delta * 6.0)
 	sway = sway.lerp(mouse * 0.00035, minf(1.0, delta * 10.0)).limit_length(0.05)

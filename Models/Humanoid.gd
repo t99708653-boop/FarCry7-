@@ -46,8 +46,8 @@ static func _mesh(outfit: String, part: String) -> ArrayMesh:
 			k.ball(Vector3.ZERO, Vector3(0.18, 0.13, 0.13), pants)
 			k.box(Vector3(0, 0.07, 0), Vector3(0.34, 0.07, 0.25), boot)
 		"torso":
-			k.tube(Vector3(0, 0.02, 0), Vector3(0, 0.3, 0), 0.15, 0.2, shirt, 10)
-			k.tube(Vector3(0, 0.3, 0), Vector3(0, 0.52, 0), 0.2, 0.17, shirt, 10)
+			k.tube(Vector3(0, 0.02, 0), Vector3(0, 0.3, 0), 0.15, 0.2, shirt, 7)
+			k.tube(Vector3(0, 0.3, 0), Vector3(0, 0.52, 0), 0.2, 0.17, shirt, 7)
 			k.ball(Vector3(0, 0.5, 0), Vector3(0.25, 0.09, 0.13), shirt)
 			k.tube(Vector3(0, 0.52, 0), Vector3(0, 0.62, 0), 0.06, 0.055, skin, 8, false)
 			if army:
@@ -58,17 +58,17 @@ static func _mesh(outfit: String, part: String) -> ArrayMesh:
 			else:
 				k.box(Vector3(0, 0.3, 0.19), Vector3(0.26, 0.3, 0.12), Color(0.3, 0.24, 0.16))
 		"head":
-			k.ball(Vector3(0, 0.13, 0), Vector3(0.115, 0.14, 0.12), skin, 10, 8)
-			k.ball(Vector3(0, 0.18, 0.015), Vector3(0.125, 0.11, 0.13), hair, 10, 6)
+			k.ball(Vector3(0, 0.13, 0), Vector3(0.115, 0.14, 0.12), skin, 8, 6)
+			k.ball(Vector3(0, 0.18, 0.015), Vector3(0.125, 0.11, 0.13), hair, 7, 4)
 			for x in [-0.043, 0.043]:
-				k.ball(Vector3(x, 0.15, -0.108), Vector3(0.018, 0.012, 0.012), Color(0.08, 0.06, 0.05), 6, 4)
+				k.ball(Vector3(x, 0.15, -0.108), Vector3(0.018, 0.012, 0.012), Color(0.08, 0.06, 0.05), 5, 3)
 				k.box(Vector3(x, 0.175, -0.112), Vector3(0.05, 0.012, 0.015), hair * 0.7)
-				k.ball(Vector3(x * 2.7, 0.13, 0), Vector3(0.02, 0.035, 0.025), skin * 0.9, 6, 4)
+				k.ball(Vector3(x * 2.7, 0.13, 0), Vector3(0.02, 0.035, 0.025), skin * 0.9, 5, 3)
 			k.tube(Vector3(0, 0.14, -0.11), Vector3(0, 0.1, -0.135), 0.014, 0.022, skin * 0.93, 5)
 			k.box(Vector3(0, 0.065, -0.105), Vector3(0.055, 0.012, 0.012), Color(0.45, 0.24, 0.2))
 			match hat:
 				"helmet":
-					k.ball(Vector3(0, 0.22, 0), Vector3(0.15, 0.11, 0.16), Color(0.2, 0.24, 0.16), 10, 6)
+					k.ball(Vector3(0, 0.22, 0), Vector3(0.15, 0.11, 0.16), Color(0.2, 0.24, 0.16), 7, 4)
 					k.tube(Vector3(0, 0.205, 0), Vector3(0, 0.23, 0), 0.165, 0.155, Color(0.17, 0.2, 0.13), 10)
 				"cap":
 					k.ball(Vector3(0, 0.23, 0), Vector3(0.13, 0.07, 0.135), Color(0.4, 0.08, 0.06))
@@ -86,18 +86,18 @@ static func _mesh(outfit: String, part: String) -> ArrayMesh:
 					k.box(Vector3(0, 0.29, 0), Vector3(0.26, 0.025, 0.04), Color(0.1, 0.1, 0.1))
 		"arm":
 			k.ball(Vector3.ZERO, Vector3(0.075, 0.08, 0.075), shirt)
-			k.tube(Vector3.ZERO, Vector3(0, -0.28, 0), 0.065, 0.05, shirt, 8)
+			k.tube(Vector3.ZERO, Vector3(0, -0.28, 0), 0.065, 0.05, shirt, 6)
 		"fore":
 			k.ball(Vector3.ZERO, Vector3.ONE * 0.05, shirt)
-			k.tube(Vector3.ZERO, Vector3(0, -0.2, 0), 0.05, 0.04, shirt, 8)
-			k.tube(Vector3(0, -0.2, 0), Vector3(0, -0.27, 0), 0.035, 0.03, skin, 8)
+			k.tube(Vector3.ZERO, Vector3(0, -0.2, 0), 0.05, 0.04, shirt, 6)
+			k.tube(Vector3(0, -0.2, 0), Vector3(0, -0.27, 0), 0.035, 0.03, skin, 6)
 			k.ball(Vector3(0, -0.31, 0), Vector3(0.04, 0.055, 0.035), skin)
 		"leg":
-			k.tube(Vector3.ZERO, Vector3(0, -0.43, 0), 0.095, 0.068, pants, 8)
+			k.tube(Vector3.ZERO, Vector3(0, -0.43, 0), 0.095, 0.068, pants, 6)
 		"shin":
 			k.ball(Vector3.ZERO, Vector3.ONE * 0.068, pants)
-			k.tube(Vector3.ZERO, Vector3(0, -0.34, 0), 0.068, 0.052, pants, 8)
-			k.tube(Vector3(0, -0.28, 0), Vector3(0, -0.45, 0), 0.065, 0.062, boot, 8)
+			k.tube(Vector3.ZERO, Vector3(0, -0.34, 0), 0.068, 0.052, pants, 6)
+			k.tube(Vector3(0, -0.28, 0), Vector3(0, -0.45, 0), 0.065, 0.062, boot, 6)
 			k.box(Vector3(0, -0.445, -0.06), Vector3(0.12, 0.08, 0.24), boot)
 	var m := k.mesh()
 	_cache[key] = m
@@ -108,7 +108,7 @@ func _part(parent: Node3D, outfit: String, part: String, pos: Vector3) -> Node3D
 	pivot.position = pos
 	var mi := MeshInstance3D.new()
 	mi.mesh = Humanoid._mesh(outfit, part)
-	mi.visibility_range_end = 220.0
+	mi.visibility_range_end = 110.0
 	pivot.add_child(mi)
 	parent.add_child(pivot)
 	return pivot
